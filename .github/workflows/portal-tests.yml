@@ -1,0 +1,21 @@
+name: Validar portal
+on:
+  push:
+    branches: [redesign-2027]
+  pull_request:
+    paths:
+      - 'portal/**'
+      - '.github/workflows/portal-tests.yml'
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: portal
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verificar build, SEO e servidor
+        run: npm test

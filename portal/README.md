@@ -1,6 +1,6 @@
-# Conecta Acabamentos — portal v0.1.0
+# Rafael Mazzucco — portal mobile-first (proposta v0.2.0)
 
-Primeira versão funcional, nome provisório. Representação de Mazzu Móveis, Liga Acabamentos e VillaCubas em Santa Catarina; guias e ferramentas para consumidores de todo o Brasil.
+Segunda proposta de interface, não aprovada para produção. Identidade pessoal provisória até decisão final. Representação de Mazzu Móveis, Liga Acabamentos e VillaCubas em Santa Catarina; guias e ferramentas para consumidores de todo o Brasil.
 
 ## Executar
 Node.js 20 ou superior, sem dependências externas.
@@ -31,3 +31,7 @@ O site oferece pesquisa externa não afiliada no Mercado Livre nas categorias; a
 - Obter catálogos oficiais, imagens, fichas e links reais dos produtos. Nenhum preço, estoque ou catálogo foi fabricado.
 - Revisar textos técnicos e guias com as marcas/representante. A política de privacidade deve ser adequada aos dados e scripts efetivamente utilizados.
 - Configurar consentimento em conformidade com os requisitos comerciais e legais aplicáveis, Google Search Console e GA4. Não ativar AdSense até aprovação.
+
+## Fundamentação — redesign 0.2.0
+Proposta mobile-first de verdade: CSS-base para celulares e expansão progressiva em telas maiores, escolha explícita entre comprar para casa e para revenda, textos específicos em vez de slogans, hierarquia de ações e áreas de toque generosas. Fontes internas consultadas: Steve Krug, Don't Make Me Think Revisited; Donald Norman, O design do dia a dia; Luke Wroblewski, Web Form Design; Alla Kholmatova, Design Systems. Fontes públicas: https://www.nngroup.com/articles/homepage-design-principles/ ; https://www.nngroup.com/articles/hamburger-menus/ ; https://developers.google.com/search/docs/crawling-indexing/mobile/mobile-sites-mobile-first-indexing ; https://developers.google.com/search/docs/fundamentals/creating-helpful-content ; https://support.google.com/adsense/answer/7299563 ; https://support.google.com/adsense/answer/1346295 ; https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum ; https://web.dev/articles/optimize-lcp .
+O redesign foi fundamentado em livros e orientações oficiais, mas ainda NÃO foi validado por testes com usuários reais nem dados de conversão. Os textos técnicos requerem revisão do representante e consulta às fichas técnicas dos fabricantes. A prévia permanece com noindex e anúncios desabilitados até aprovação comercial e editorial.
