@@ -21,7 +21,7 @@ const j=(res,code,body)=>send(res,code,JSON.stringify(body),'application/json; c
 let updating=false;
 const server=http.createServer(async(req,res)=>{try{
 let pathname;try{pathname=decodeURIComponent(new URL(req.url,'http://localhost').pathname)}catch{return send(res,400,'Caminho inválido')}
-if(pathname==='/api/health')return j(res,200,{status:'ok',version:'0.1.0'});
+if(pathname==='/api/health')return j(res,200,{status:'ok',version:'0.2.0'});
 if(pathname==='/admin'||pathname.startsWith('/admin/')){
  if(!adminEnabled)return send(res,404,'Não encontrado');
  if(!basic(req))return send(res,401,'Autenticação necessária','text/plain',{'WWW-Authenticate':'Basic realm="Conecta Administração", charset="UTF-8"','Cache-Control':'no-store'});
