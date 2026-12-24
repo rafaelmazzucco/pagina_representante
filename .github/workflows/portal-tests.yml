@@ -1,0 +1,29 @@
+name: Validar portal
+on:
+  push:
+    branches: [redesign-2027]
+  pull_request:
+    paths:
+      - 'portal/**'
+      - '.github/workflows/portal-tests.yml'
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: portal
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verificar build, SEO e servidor
+        run: npm test
+      - name: Gerar prévia estática
+        run: npm run build
+      - name: Guardar prévia para revisão
+        uses: actions/upload-artifact@v4
+        with:
+          name: portal-mobile-first-preview
+          path: portal/dist/
+          retention-days: 14

@@ -1,0 +1,282 @@
+{
+  "site": {
+    "name": "Rafael Mazzucco",
+    "domain": "",
+    "whatsapp": "5548999048649",
+    "email": "rafaelmazzucco@gmail.com",
+    "affiliateEnabled": false,
+    "adsEnabled": false,
+    "adsensePublisher": "",
+    "adsenseSlot": "",
+    "ga4": ""
+  },
+  "brands": [
+    {
+      "slug": "mazzu",
+      "name": "Mazzu Móveis",
+      "headline": "Gabinetes para banheiro",
+      "description": "Gabinetes para banheiro em diferentes medidas, cores e composições. Para escolher bem, confira as dimensões e se o modelo inclui cuba. Lojistas de Santa Catarina podem solicitar o catálogo comercial.",
+      "categories": [
+        "gabinetes"
+      ],
+      "image": "image.png"
+    },
+    {
+      "slug": "liga",
+      "name": "Liga Acabamentos",
+      "headline": "Torneiras, metais e acabamentos",
+      "description": "Torneiras, metais, painéis ripados e rodapés para diferentes tipos de projeto. Consulte o catálogo atualizado para conhecer os modelos e acabamentos disponíveis.",
+      "categories": [
+        "torneiras",
+        "paineis-ripados",
+        "rodapes"
+      ],
+      "image": "torneira.png"
+    },
+    {
+      "slug": "villacubas",
+      "name": "VillaCubas",
+      "headline": "Cubas de resina para banheiro e lavabo",
+      "description": "Cubas de resina para banheiros e lavabos. Confira medidas, formato e tipo de instalação antes de definir o conjunto com gabinete e torneira.",
+      "categories": [
+        "cubas-de-resina"
+      ],
+      "image": "cubas_de_resina.png"
+    }
+  ],
+  "categories": [
+    {
+      "slug": "gabinetes",
+      "name": "Gabinetes para banheiro",
+      "short": "Gabinetes",
+      "brand": "mazzu",
+      "image": "image.png",
+      "alt": "Gabinete suspenso escuro com cuba de apoio branca em banheiro",
+      "description": "Antes de escolher o gabinete, veja o espaço disponível, os pontos de água e esgoto e se a oferta inclui cuba. Esses detalhes mudam a instalação e o resultado.",
+      "criteria": [
+        "Meça a largura, profundidade e altura disponíveis, considerando a abertura de portas e gavetas.",
+        "Confira a posição dos pontos de água e esgoto e o espaço necessário para o sifão.",
+        "Escolha o tipo de cuba, a fixação e o acabamento de acordo com o projeto."
+      ],
+      "retail": "Para lojas, o mix deve considerar diferentes dimensões, faixas de preço e estilos de acabamento. A exposição de um conjunto montado ajuda o comprador a visualizar o resultado.",
+      "questions": [
+        [
+          "Qual largura escolher?",
+          "Meça o espaço de instalação e a circulação. Compare as medidas externas do móvel com o projeto e confirme as folgas de instalação."
+        ],
+        [
+          "O gabinete vem com cuba?",
+          "Depende do modelo e da oferta. Confirme a composição antes de comprar ou solicitar orçamento."
+        ]
+      ],
+      "marketSearch": "gabinete banheiro mazzu"
+    },
+    {
+      "slug": "torneiras",
+      "name": "Torneiras e metais",
+      "short": "Torneiras e metais",
+      "brand": "liga",
+      "image": "torneira.png",
+      "alt": "Torneira de acabamento dourado em bancada de cozinha",
+      "description": "A escolha da torneira começa pelo local de instalação e pela cuba. Confira altura, alcance da bica e requisitos hidráulicos do modelo.",
+      "criteria": [
+        "Identifique se a instalação é de bancada ou parede.",
+        "Verifique o tipo de alimentação, a pressão indicada e a compatibilidade com água quente e fria.",
+        "Confira a altura e o alcance da bica em relação à cuba."
+      ],
+      "retail": "Uma seleção comercial pode reunir torneiras para diferentes pontos de uso, alturas e acabamentos. Organize a exposição por aplicação para facilitar a comparação.",
+      "questions": [
+        [
+          "Como escolher a altura da torneira?",
+          "Considere a altura da cuba e o alcance da bica. A água deve cair em uma área adequada da cuba, reduzindo respingos."
+        ],
+        [
+          "Toda torneira monocomando serve para qualquer instalação?",
+          "Não. Verifique os requisitos de pressão, alimentação e instalação do fabricante."
+        ]
+      ],
+      "marketSearch": "torneira liga acabamentos"
+    },
+    {
+      "slug": "cubas-de-resina",
+      "name": "Cubas de resina",
+      "short": "Cubas de resina",
+      "brand": "villacubas",
+      "image": "cubas_de_resina.png",
+      "alt": "Cuba de apoio retangular branca em bancada de banheiro",
+      "description": "Uma cuba de apoio muda a altura do conjunto. Compare dimensões, posição da torneira e indicação de limpeza do fabricante.",
+      "criteria": [
+        "Confira as dimensões da bancada e o espaço de uso.",
+        "Verifique a posição da válvula de escoamento, a torneira e o sifão.",
+        "Siga as orientações do fabricante para limpeza e manutenção."
+      ],
+      "retail": "Apresente as cubas junto de gabinetes, tampos e torneiras compatíveis. A exposição de soluções completas facilita a escolha e ajuda na venda complementar.",
+      "questions": [
+        [
+          "Como limpar uma cuba de resina?",
+          "Siga o manual do produto; use métodos e produtos autorizados pelo fabricante e evite abrasivos quando não forem recomendados."
+        ],
+        [
+          "Qual a diferença entre cuba de apoio e embutida?",
+          "A cuba de apoio fica sobre a bancada; a embutida se integra a uma abertura no tampo. A instalação precisa respeitar a especificação do modelo."
+        ]
+      ],
+      "marketSearch": "cuba resina villacubas"
+    },
+    {
+      "slug": "paineis-ripados",
+      "name": "Painéis ripados",
+      "short": "Painéis ripados",
+      "brand": "liga",
+      "image": "painel_ripado.png",
+      "alt": "Revestimento de parede com ripas verticais de tom madeirado",
+      "description": "Para calcular um painel ripado, use a largura útil de cobertura e considere portas, janelas e recortes. O tipo de material determina onde pode ser instalado.",
+      "criteria": [
+        "Meça a área da parede e desconte aberturas que não serão revestidas.",
+        "Use a largura útil de cobertura, não apenas a largura nominal da peça.",
+        "Confirme substrato, método de fixação e adequação do painel ao ambiente."
+      ],
+      "retail": "Combine amostras de padrões e acabamentos com informações de cobertura por peça e instalação. Isso facilita orçamentos e reduz compras insuficientes.",
+      "questions": [
+        [
+          "Como calcular quantos painéis comprar?",
+          "Divida a área a revestir pela área útil de uma peça e arredonde para cima, considerando perdas e o sentido de instalação."
+        ],
+        [
+          "Posso instalar em áreas úmidas?",
+          "Depende do material e das especificações. Confirme se o painel é indicado para a exposição à umidade do ambiente."
+        ]
+      ],
+      "marketSearch": "painel ripado parede",
+      "calculator": "painel"
+    },
+    {
+      "slug": "rodapes",
+      "name": "Rodapés",
+      "short": "Rodapés",
+      "brand": "liga",
+      "image": "",
+      "alt": "",
+      "description": "Antes de pedir rodapés, meça cada parede, desconte os vãos e considere os recortes dos cantos. Nossa calculadora ajuda a transformar metros em barras.",
+      "criteria": [
+        "Meça o comprimento das paredes que receberão rodapé, descontando vãos sem instalação.",
+        "Confira o comprimento de cada barra e planeje juntas, cantos e recortes.",
+        "Verifique resistência à umidade, fixação e manutenção conforme o material."
+      ],
+      "retail": "Ofereça perfis e alturas complementares ao mix de pisos e revestimentos da loja. Oriente o comprador sobre metragem linear e a quantidade de barras.",
+      "questions": [
+        [
+          "Como calcular a quantidade de rodapé?",
+          "Some os trechos de parede, desconte as aberturas e acrescente uma margem para recortes. Divida pelo comprimento útil de cada barra, arredondando para cima."
+        ],
+        [
+          "Qual altura de rodapé é melhor?",
+          "Não existe altura única. Considere o estilo, as proporções do ambiente, o piso e os perfis disponíveis."
+        ]
+      ],
+      "marketSearch": "rodape acabamento",
+      "calculator": "rodape"
+    }
+  ],
+  "articles": [
+    {
+      "slug": "como-escolher-gabinete-banheiro",
+      "title": "Como escolher o gabinete ideal para seu banheiro",
+      "category": "gabinetes",
+      "summary": "Espaço, sifão, cuba e abertura das gavetas: o que medir antes de comprar.",
+      "sections": [
+        [
+          "Comece pelas medidas",
+          "Meça a parede onde ficará o móvel e a profundidade disponível. Considere os obstáculos, as portas e o espaço necessário para abrir gavetas. Não escolha apenas pela largura anunciada: verifique as dimensões externas completas do gabinete."
+        ],
+        [
+          "Pontos hidráulicos e cuba",
+          "Identifique as posições de água e esgoto antes da compra. O sifão precisa caber no interior sem interferir nas gavetas ou prateleiras. Verifique se o modelo inclui cuba ou tampo e quais componentes devem ser adquiridos separadamente."
+        ],
+        [
+          "Acabamento e manutenção",
+          "Observe o material do móvel, as orientações de limpeza e as condições de instalação. Um banheiro com vapor e respingos requer atenção à ventilação e à conservação. Respeite as recomendações de cada fabricante."
+        ],
+        [
+          "Na hora de comparar",
+          "Compare a composição do conjunto, não apenas o preço. Confira medidas, tipo de instalação, ferragens, acabamento e garantia. Para projetos pequenos, priorize a circulação e a organização interna. Para revenda, mantenha opções com medidas e estilos variados."
+        ]
+      ]
+    },
+    {
+      "slug": "como-calcular-paineis-ripados",
+      "title": "Como calcular a quantidade de painéis ripados",
+      "category": "paineis-ripados",
+      "summary": "Da medida da parede à quantidade de peças, considerando cobertura útil e recortes.",
+      "sections": [
+        [
+          "Meça a parede",
+          "Multiplique a largura pela altura da região a revestir. Desconte portas e outras aberturas que não receberão painel. Se houver paredes ou alturas diferentes, calcule cada trecho separadamente."
+        ],
+        [
+          "Entenda a dimensão útil",
+          "Peças com encaixe podem ter largura útil de cobertura diferente da largura física. Consulte a ficha do produto antes de usar a medida no cálculo. Divida a área líquida pela área útil de cobertura de cada peça."
+        ],
+        [
+          "Planeje os recortes",
+          "Acrescente uma margem conforme cantos, cortes e paginação planejada. A posição das ripas e a possibilidade de reaproveitamento de sobras alteram o número de peças; portanto a área é uma estimativa inicial, não uma lista de corte."
+        ],
+        [
+          "Confira antes da instalação",
+          "Verifique se a superfície está adequada, quais fixadores são recomendados e se o material serve para o ambiente. Use a calculadora do portal e confirme o resultado com o profissional responsável pela instalação."
+        ]
+      ],
+      "calculator": "painel"
+    },
+    {
+      "slug": "como-calcular-rodape",
+      "title": "Como calcular quantos metros de rodapé comprar",
+      "category": "rodapes",
+      "summary": "Aprenda a medir as paredes e calcular quantas barras serão necessárias.",
+      "sections": [
+        [
+          "Some os trechos de parede",
+          "Meça cada parede que receberá rodapé. Em um cômodo retangular, o perímetro é duas vezes a soma de largura e comprimento. Para ambientes irregulares, some os segmentos individualmente."
+        ],
+        [
+          "Desconte as aberturas",
+          "Subtraia os vãos de portas e os demais trechos sem instalação. Registre pequenas paredes e retornos que não aparecem no perímetro simplificado."
+        ],
+        [
+          "Converta metros em barras",
+          "Acrescente margem para perdas conforme o número de cantos e recortes. Divida o comprimento total pelo comprimento útil da barra e arredonde para cima. Verifique o plano de corte porque sobras de uma parede nem sempre podem ser utilizadas em outra."
+        ],
+        [
+          "Escolha o perfil",
+          "Observe a altura, o material, o encontro com batentes e a adequação ao piso. Confira a fixação indicada e o acabamento dos cantos. Use a calculadora para obter uma primeira estimativa."
+        ]
+      ],
+      "calculator": "rodape"
+    },
+    {
+      "slug": "como-montar-showroom-banheiros",
+      "title": "Como montar um showroom de banheiros mais útil para o cliente",
+      "category": "gabinetes",
+      "summary": "Como expor gabinetes, cubas e metais para facilitar a comparação na loja.",
+      "sections": [
+        [
+          "Exponha soluções, não apenas itens",
+          "Mostre combinações de gabinete, cuba e torneira com medidas e informações de compatibilidade claramente identificadas. O comprador consegue comparar escolhas e entender o resultado de uma instalação."
+        ],
+        [
+          "Organize por necessidade",
+          "Separe propostas para banheiros compactos, espaços maiores e lavabos. Use diferentes dimensões e acabamentos para representar o mix da loja sem tornar a exposição confusa."
+        ],
+        [
+          "Dê informações práticas",
+          "Mantenha dimensões, composição e condições comerciais acessíveis. Treine a equipe para verificar as medidas do projeto, a hidráulica e os componentes necessários antes de fechar a venda."
+        ],
+        [
+          "Aprenda com a exposição",
+          "Registre as perguntas mais comuns e as combinações que os clientes procuram. Ajuste o mix e a comunicação conforme as necessidades observadas. Lojistas de Santa Catarina podem consultar as marcas representadas neste portal para avaliar opções de abastecimento."
+        ]
+      ]
+    }
+  ],
+  "products": []
+}
