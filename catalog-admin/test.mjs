@@ -24,6 +24,10 @@ test('importação atômica, idempotência, separação de registros, histórico
 test('API privada, CSRF, importação, alteração, exportação e vitrine pública',async()=>{const d=temp(),pw='test-only-password-123456',port=32191;const proc=spawn(process.execPath,['-e',"require('./index.js')"],{cwd:path.dirname(new URL(import.meta.url).pathname),env:{...process.env,PORT:String(port),HOST:'127.0.0.1',CATALOG_STORAGE:d,ADMIN_PASSWORD:pw,NODE_ENV:'test'},stdio:['ignore','pipe','pipe']});let log='';proc.stderr.on('data',x=>log+=x);
  try{await Promise.race([once(proc.stdout,'data'),once(proc,'exit').then(()=>{throw Error(log)}),new Promise((_,reject)=>setTimeout(()=>reject(Error('timeout')),5000))]);
  const base='http://127.0.0.1:'+port,auth={'Authorization':'Basic '+Buffer.from('admin:'+pw).toString('base64')};
+ const notification=base+'/api/mercadolivre/notificacoes';
+ assert.equal((await fetch(notification)).status,200);
+ assert.equal((await fetch(notification,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({topic:'orders',resource:'/orders/example'})})).status,200);
+ assert.equal((await fetch(notification,{method:'PUT'})).status,405);
  const landing=await fetch(base+'/');assert.equal(landing.status,200);assert.equal(landing.headers.get('x-robots-tag'),'index, follow');assert.match(await landing.text(),/Encontre seus acabamentos/);assert.equal((await fetch(base+'/health')).status,200);assert.equal((await fetch(base+'/qualquer-rota')).status,404);assert.equal((await fetch(base+'/admin/api/products')).status,401);assert.equal((await fetch(base+'/admin/api/research/queue')).status,401);assert.equal((await fetch(base+'/admin/api/research/export')).status,401);assert.equal((await fetch(base+'/admin/api/indice')).status,401);assert.equal((await fetch(base+'/admin/api/indice/export')).status,401);assert.equal((await fetch(base+'/admin/indice.js')).status,401);
  assert.equal((await fetch(base+'/admin/',{headers:auth})).status,200);
  let r=await fetch(base+'/admin/api/products',{headers:auth}),a=await r.json();assert.equal(a.products.length,0);assert.equal(r.headers.get('x-robots-tag'),'noindex, nofollow');
@@ -107,7 +111,7 @@ test('LiteSpeed require() em produção migra base existente após backup síncr
  try{
   await Promise.race([once(proc.stdout,'data'),once(proc,'exit').then(()=>{throw Error(log)}),new Promise((_,reject)=>setTimeout(()=>reject(Error('timeout')),5000))]);
   const base='http://127.0.0.1:'+port,headers={Authorization:'Basic '+Buffer.from('admin:'+pw).toString('base64')};
-  assert.deepEqual(await (await fetch(base+'/health')).json(),{status:'ok',version:'0.7.1'});
+  assert.deepEqual(await (await fetch(base+'/health')).json(),{status:'ok',version:'0.7.2'});
   const data=await (await fetch(base+'/admin/api/products',{headers})).json();
   assert.equal(data.products.length,1);assert.equal(data.products[0].observations.length,2);assert.equal(data.products[0].affiliateHistory.length,1);
   const backups=fs.readdirSync(path.join(d,'backups'));assert.equal(backups.length,1);
