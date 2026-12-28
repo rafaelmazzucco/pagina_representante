@@ -1,4 +1,4 @@
-# Conecta Acabamentos — catálogo interno v0.3.0
+# Conecta Acabamentos — catálogo interno v0.4.0
 
 Módulo independente do site institucional que está em revisão. Não publica páginas, não altera o sitemap e não calcula o Índice Conecta. Dados privados de pesquisa e links reais não são versionados no GitHub. O arquivo de importação é entregue separadamente.
 
@@ -39,3 +39,33 @@ npm test verifica importação e deduplicação, persistência, histórico, regi
 
 ## v0.3.0 — evidências editoriais (homologação)
 Cria uma tabela adicional de revisões editoriais (migração aditiva e automática); não altera nem reinicializa as tabelas anteriores. Cada revisão guarda data, situação, fonte e evidência descritiva de cada uma das seis dimensões, além de declaração de vínculo e notas. O indicador 0–6 é apenas contagem de critérios documentados pelo operador: não representa nota, confiança, qualidade ou elegibilidade de publicação. Os pesos propostos são informativos; nenhum cálculo liberado. Não há validação automática da autenticidade de fonte ou do escopo de avaliação. Dados de afiliação permanecem separados. Revisões representam o que foi registrado na data, não a confirmação de atualidade; conferir antes de usar. O backup JSON schemaVersion 2 inclui editorialHistory, sem restaurador automático. Antes de implantar, exportar JSON e realizar backup consistente de SQLite em armazenamento privado.
+
+
+## v0.4.0 — curadoria assistida, fila e lotes
+
+- Fila privada calculada no servidor a partir do catálogo em cada consulta. Os prazos operacionais iniciais são 7 dias para conferir ofertas e 30 dias para revisão editorial; não são exigências do Mercado Livre nem garantias de atualidade. Prioridade por quantidade de pendências, **não** por qualidade, comissão ou ranking. Nenhum produto se torna publicável nesta versão.
+- `Exportar fila` cria um JSON com IDs do catálogo, grupo comparável, URL pública se confirmada pela estrutura e pendências. Não inclui links comerciais de afiliado, comissão, senha, notas privadas nem histórico completo. A pesquisa pode ser realizada fora do painel e devolvida em um lote, evitando copiar dados individualmente.
+- `Importar lote de evidências` aceita `conecta-pesquisa-v1`, apresenta prévia sem escrita, indica erros e duplicatas e exige confirmação. Cada alteração é atômica, conferida pelo ID + tipo exato de página; se houver duplicatas de cadastro, use `productId`. O token protege contra alterações entre prévia e confirmação. Não muda notas, ficha já conferida, condições de afiliação, status do produto ou conteúdo público. Um resultado indexado nunca vira uma oferta atual. As fichas são candidatas até revisão humana.
+- O módulo de revisão apresenta sugestões para campos vazios, com status `em_analise`. Se houver mais de uma ficha candidata para o mesmo critério, revise as alternativas separadamente em vez de promover uma automaticamente. Não copia avaliações de uma página para outra nem presume correspondência de modelos, e não recupera automaticamente imagens ou opiniões de compradores.
+- As consultas de mercado recebidas em lote devem distinguir `indice_web` de `anuncio_verificado` (consulta direta com confirmação explícita da identidade). A validação estrutural da URL/ID não prova que o conteúdo fornecido é verdadeiro. Registre data, fonte, escopo, vendedor, preço, disponibilidade apenas se observados. A condição `documentado` só é atribuída por revisão humana. A data de consulta é a data da observação, nunca a data de publicação ou da indexação se desconhecida.
+- O backup JSON sobe para schemaVersion 3, incluindo `researchEvidence`. Antes da migração, o servidor cria automaticamente um backup SQLite consistente via API oficial `node:sqlite` na pasta privada `CATALOG_STORAGE/backups/`, valida `PRAGMA quick_check` e só então migra. A operação requer permissão de escrita e espaço livre; falha de backup impede a inicialização para não avançar a migração. O arquivo preserva a base anterior e deve permanecer privado. Nenhuma restauração automática em produção é executada.
+
+### Formato de lote
+
+```json
+{"schema":"conecta-pesquisa-v1","records":[{"kind":"technical","externalId":"MLB12345678","idType":"catalog_product_page","date":"2026-12-28","sourceUrl":"https://example.com/ficha","criterion":"material","summary":"Exemplo fictício, não importar como dado real","modelReference":"SKU informado na fonte","matchLevel":"candidato","matchNotes":"Confirmar código com o anúncio"}]}
+```
+
+Tipos de identidade: `catalog_product_page` (`/p/MLB...`), `user_product_page` (`/up/MLBU...`), `item` (URL de anúncio `produto.mercadolivre.com.br/MLB-...`). Não misturar esses identificadores. Registros técnicos aceitam material, funcionalidade e instalação. `matchLevel` é `candidato` ou `codigo_coincidente` (ainda sujeito a revisão). Para `kind: market`, use `source` (indice_web/anuncio_verificado), `sourceUrl`, `date`, `notes`, `price`, `rating`, `reviewCount`, `reviewScope` (produto/variante/anuncio/agregado/desconhecido), `seller`, `soldLabel`, `availability` (desconhecida/disponivel/indisponivel) e `identityConfirmed: true` somente se consultado diretamente e a identidade foi verificada. Valores desconhecidos são nulos; nunca inferir estoque, notas ou opinião. O lote é de até 500 registros e 1,8 MB para importação no painel.
+
+### CLI para processamento de arquivos privados (opcional)
+
+Execute a partir da raiz `catalog-admin` com o mesmo `CATALOG_STORAGE` absoluto e privado. A CLI não faz requisições de rede nem lê credenciais de marketplace. Não coloque o catálogo, lotes privados ou backups no Git.
+
+```
+npm run research -- queue /caminho/privado/fila.json
+npm run research -- preview /caminho/privado/lote.json
+CONFIRM_RESEARCH_IMPORT=yes npm run research -- import /caminho/privado/lote.json
+```
+
+A integração oficial com o Mercado Livre **não está ativa**. A documentação oficial informa que as APIs de gestão de afiliados não estão disponíveis e que o uso de API de vendedores exige aplicação aprovada e autorização: https://developers.mercadolivre.com.br/pt_br/publicacao-de-produtos/crie-uma-aplicacao-no-mercado-livre . O endpoint de opiniões usa token OAuth e ID de item ativo; não equivale a uma autorização geral para coleta em massa ou para recomendar produtos de terceiros: https://developers.mercadolivre.com.br/pt_br/opinioes-sobre-um-produto . Não usar credenciais de outra operação comercial, geração automática de links, scraping não autorizado ou contagens de avaliações fora de escopo. A automação atual processa os dados coletados por fontes permitidas; não simula uma integração inexistente.
