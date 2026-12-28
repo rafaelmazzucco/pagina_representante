@@ -1,4 +1,4 @@
-# Conecta Acabamentos — catálogo interno v0.2.0
+# Conecta Acabamentos — catálogo interno v0.2.1
 
 Módulo independente do site institucional que está em revisão. Não publica páginas, não altera o sitemap e não calcula o Índice Conecta. Dados privados de pesquisa e links reais não são versionados no GitHub. O arquivo de importação é entregue separadamente.
 
@@ -13,7 +13,7 @@ Requer Node.js 24. Usa SQLite via módulo nativo node:sqlite, sem instalação d
 Importe pelo botão **Importar pesquisa** o JSON privado entregue para o usuário (formato observacoes). A importação é transacional e idempotente por identificador de observação. O grupo de modelo é preliminar: não agrega variantes nem contagens de opiniões. A primeira versão guarda um cadastro por observação inicial, com histórico de consultas e de condições comerciais. Campos vazios significam dados desconhecidos, não zero.
 
 ## Hostinger — configuração de homologação
-Não apontar o domínio definitivo ou substituir o portal anterior até aprovação da interface pública. Use Node.js 24, aplicação do lado do servidor, raiz catalog-admin/, comando npm start. O provedor fornece PORT. Use um domínio temporário ou subdomínio dedicado, HTTPS ativo e acesso restrito.
+Não apontar o domínio definitivo ou substituir o portal anterior até aprovação da interface pública. Use Node.js 24, aplicação do lado do servidor, raiz catalog-admin/ (ou raiz do ZIP dedicado), comando npm start, arquivo de entrada index.js. Framework: Outro / aplicação Node.js. O build apenas verifica a sintaxe; não gera dist/; se o campo de saída for obrigatório, confirme a opção do painel para servir o aplicativo no servidor. O provedor fornece PORT. Use um domínio temporário ou subdomínio dedicado, HTTPS ativo e acesso restrito.
 - NODE_ENV=production
 - ADMIN_ORIGIN=https://[host de homologação] (sem barra final)
 - ADMIN_USER (nome privado)
@@ -22,7 +22,7 @@ Não apontar o domínio definitivo ou substituir o portal anterior até aprovaç
 
 **Antes de colocar dados reais no ambiente**: confirmar com a hospedagem que a pasta não é substituída durante builds, não é acessível publicamente, suporta SQLite WAL e sobrevive ao redeploy. Usar uma única instância de servidor com volume persistente. Se não houver garantia, transferir camada de armazenamento a MySQL gerenciado antes do deploy. Testar autenticação HTTPS, importação, persistência após restart/redeploy, backup e recuperação. Não armazenar dados em GitHub.
 
-O serviço responde 404 no domínio raiz; a única UI é /admin/ com autenticação. /health retorna somente estado do serviço. O painel usa Basic Auth (somente HTTPS em hospedagem), comparação constante, limite de tentativas, token CSRF, validação de origem, revisões otimistas, respostas sem cache e noindex. A infraestrutura de homologação ainda precisa de revisão de segurança, backups e teste de restauração.
+O domínio raiz retorna uma página de estado sem dados e sem indexação para validar a implantação; a única UI de catálogo é /admin/ com autenticação. Rotas desconhecidas retornam 404. /health retorna somente estado do serviço. O painel usa Basic Auth (somente HTTPS em hospedagem), comparação constante, limite de tentativas, token CSRF, validação de origem, revisões otimistas, respostas sem cache e noindex. A infraestrutura de homologação ainda precisa de revisão de segurança, backups e teste de restauração.
 
 ## Dados e monetização
 - Cadastro: categoria, ID externo e tipo, grupo comparável, agrupamento preliminar, características, fonte técnica, autorização de imagens e etapa.
