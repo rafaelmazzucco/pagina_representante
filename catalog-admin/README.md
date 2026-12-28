@@ -118,3 +118,6 @@ Referências oficiais verificadas na etapa anterior:
 6. Primeiro teste: use o link de afiliado fornecido pelo titular e, se necessário, o link direto do mesmo anúncio. Revise a prévia e confirme autorização de uso de imagens/descrição antes de publicá-lo.
 
 Documentação: https://developers.mercadolivre.com.br/pt_br/autenticacao-e-autorizacao ; https://developers.mercadolivre.com.br/pt_br/permissoes-funcionais .
+
+## v0.7.2 — callback obrigatório no DevCenter
+Informe `https://conectaacabamentos.com.br/api/mercadolivre/notificacoes` como URL de notificações. A rota pública responde HTTP 200 ao POST, GET e HEAD e não armazena nem processa os dados recebidos. Nenhum tópico precisa ser inscrito neste momento. Essa rota não é a URI de retorno OAuth. Implante a versão 0.7.2 antes de efetuar eventual verificação da URL pelo Mercado Livre.
