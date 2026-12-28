@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
-import {openCatalog} from './store.mjs';
+import {openCatalog,isPublicProduct} from './store.mjs';
 import {backupBeforeMigration} from './backup.mjs';
 import {exactMarketUrl,analyzeCuration,localDate} from './curation.mjs';
 import {METHOD,adjustedRating,temporalWeight,mountingPoints,acquisitionValue,confidence,aggregatePoints,productCalibration,calibrationOverview} from './indice.mjs';
@@ -21,10 +21,10 @@ test('importação atômica, idempotência, separação de registros, histórico
  assert.throws(()=>s.importPilot({observacoes:[{...fixture.observacoes[0],observacao_id:'TEST-2'},{marketplace:'outro'}]}),/Apenas Mercado/);assert.equal(s.list().length,1);
  s.db.close();s=openCatalog(dbPath);assert.equal(s.list()[0].affiliateHistory.length,2);assert.equal(s.exportData().products.length,1);
  }finally{s.db.close();fs.rmSync(d,{recursive:true,force:true})}});
-test('API privada, CSRF, importação, alteração e exportação; site público ausente',async()=>{const d=temp(),pw='test-only-password-123456',port=32191;const proc=spawn(process.execPath,['-e',"require('./index.js')"],{cwd:path.dirname(new URL(import.meta.url).pathname),env:{...process.env,PORT:String(port),HOST:'127.0.0.1',CATALOG_STORAGE:d,ADMIN_PASSWORD:pw,NODE_ENV:'test'},stdio:['ignore','pipe','pipe']});let log='';proc.stderr.on('data',x=>log+=x);
+test('API privada, CSRF, importação, alteração, exportação e vitrine pública',async()=>{const d=temp(),pw='test-only-password-123456',port=32191;const proc=spawn(process.execPath,['-e',"require('./index.js')"],{cwd:path.dirname(new URL(import.meta.url).pathname),env:{...process.env,PORT:String(port),HOST:'127.0.0.1',CATALOG_STORAGE:d,ADMIN_PASSWORD:pw,NODE_ENV:'test'},stdio:['ignore','pipe','pipe']});let log='';proc.stderr.on('data',x=>log+=x);
  try{await Promise.race([once(proc.stdout,'data'),once(proc,'exit').then(()=>{throw Error(log)}),new Promise((_,reject)=>setTimeout(()=>reject(Error('timeout')),5000))]);
  const base='http://127.0.0.1:'+port,auth={'Authorization':'Basic '+Buffer.from('admin:'+pw).toString('base64')};
- const landing=await fetch(base+'/');assert.equal(landing.status,200);assert.equal(landing.headers.get('x-robots-tag'),'noindex, nofollow');assert.match(await landing.text(),/Acessar painel privado/);assert.equal((await fetch(base+'/health')).status,200);assert.equal((await fetch(base+'/qualquer-rota')).status,404);assert.equal((await fetch(base+'/admin/api/products')).status,401);assert.equal((await fetch(base+'/admin/api/research/queue')).status,401);assert.equal((await fetch(base+'/admin/api/research/export')).status,401);assert.equal((await fetch(base+'/admin/api/indice')).status,401);assert.equal((await fetch(base+'/admin/api/indice/export')).status,401);assert.equal((await fetch(base+'/admin/indice.js')).status,401);
+ const landing=await fetch(base+'/');assert.equal(landing.status,200);assert.equal(landing.headers.get('x-robots-tag'),'index, follow');assert.match(await landing.text(),/Escolha melhor os acabamentos/);assert.equal((await fetch(base+'/health')).status,200);assert.equal((await fetch(base+'/qualquer-rota')).status,404);assert.equal((await fetch(base+'/admin/api/products')).status,401);assert.equal((await fetch(base+'/admin/api/research/queue')).status,401);assert.equal((await fetch(base+'/admin/api/research/export')).status,401);assert.equal((await fetch(base+'/admin/api/indice')).status,401);assert.equal((await fetch(base+'/admin/api/indice/export')).status,401);assert.equal((await fetch(base+'/admin/indice.js')).status,401);
  assert.equal((await fetch(base+'/admin/',{headers:auth})).status,200);
  let r=await fetch(base+'/admin/api/products',{headers:auth}),a=await r.json();assert.equal(a.products.length,0);assert.equal(r.headers.get('x-robots-tag'),'noindex, nofollow');
  const write=(url,data,headers={})=>fetch(base+'/admin/api/'+url,{method:'POST',headers:{...auth,'Content-Type':'application/json',...headers},body:JSON.stringify(data)});
@@ -39,6 +39,21 @@ test('API privada, CSRF, importação, alteração e exportação; site público
  const html=await (await fetch(base+'/admin/',{headers:auth})).text();assert.match(html,/Fila de curadoria/);assert.match(html,/research.js/);assert.match(html,/indice.js/);assert.equal((await fetch(base+'/admin/indice.js',{headers:auth})).status,200);assert.equal((await fetch(base+'/admin/research.js',{headers:auth})).status,200);assert.equal((await fetch(base+'/admin/research.js')).status,401);
  assert.equal((await write('import',researchFixture,token)).status,200);
  const good=batch([evidence,observation]);const preview=await (await write('research/preview',good,token)).json();assert.equal(preview.added,2);assert.equal((await write('research/import',{batch:good,token:'stale'},token)).status,409);assert.equal((await write('research/import',{batch:good,token:preview.token},{...token,Origin:'https://evil.test'})).status,403);const imported=await (await write('research/import',{batch:good,token:preview.token},token)).json();assert.deepEqual(imported,{added:2,duplicates:0,products:1});const second=await (await write('research/preview',good,token)).json();assert.equal(second.duplicates,2);const data=await (await fetch(base+'/admin/api/products',{headers:auth})).json();const target=data.products.find(x=>x.externalId===marketId);const pa=await (await fetch(base+'/admin/api/research/product/'+target.id,{headers:auth})).json();assert.ok(pa.suggestions.material);assert.equal(pa.blocked,true);const cal=await (await fetch(base+'/admin/api/indice',{headers:auth})).json();assert.equal(cal.planned,50);assert.equal(cal.validated,0);assert.equal(cal.publicationBlocked,true);const cp=await (await fetch(base+'/admin/api/indice/product/'+target.id,{headers:auth})).json();assert.equal(cp.experimentalCoverage,20);assert.equal(cp.indice,null);assert.ok(cp.review.points>0);assert.equal(cp.publishable,false);
+ const listBefore=await (await fetch(base+'/ofertas/')).text();assert.doesNotMatch(listBefore,/Produto de teste/);
+ const pp=(await (await fetch(base+'/admin/api/products',{headers:auth})).json()).products.find(x=>x.externalId==='TEST');
+ let payload={action:'publish',revision:pp.revision,url:'https://meli.la/teste',width:60,confirmed:true,destination:'perfil_intermediario'};
+ assert.equal((await write('products/'+pp.id+'/publication',payload)).status,403);
+ assert.equal((await write('products/'+pp.id+'/publication',{...payload,confirmed:false},token)).status,400);
+ assert.equal((await write('products/'+pp.id+'/publication',{...payload,url:'https://meli.la.evil.test/teste'},token)).status,400);
+ assert.equal((await write('products/'+pp.id+'/publication',payload,{...token,Origin:'https://evil.test'})).status,403);
+ const published=await (await write('products/'+pp.id+'/publication',payload,token)).json();assert.ok(published.product.publication);
+ const page=await (await fetch(base+'/ofertas/')).text();assert.match(page,/Produto de teste/);assert.match(page,/rel="sponsored noopener noreferrer"/);assert.match(page,/https:\/\/meli.la\/teste/);assert.doesNotMatch(page,/Fixture fictícia|14%|TEST-1|affiliateHistory/);
+ assert.match(await (await fetch(base+'/categorias/gabinetes/')).text(),/Produto de teste/);
+ assert.doesNotMatch(await (await fetch(base+'/ofertas/?largura=90-100')).text(),/Produto de teste/);
+ assert.match(await (await fetch(base+'/sitemap.xml')).text(),/ofertas\//);
+ assert.equal((await fetch(base+'/admin/publish.js')).status,401);
+ assert.equal((await write('products/'+pp.id+'/publication',{action:'unpublish',revision:published.product.revision},token)).status,200);
+ assert.doesNotMatch(await (await fetch(base+'/ofertas/')).text(),/Produto de teste/);
  let backup=await (await fetch(base+'/admin/api/export',{headers:auth})).json();assert.equal(backup.products.find(x=>x.externalId==='TEST').status,'revisao');assert.equal(backup.products.find(x=>x.externalId===marketId).researchEvidence.length,1);
  }finally{proc.kill();await once(proc,'exit');fs.rmSync(d,{recursive:true,force:true})}});
 
@@ -86,7 +101,7 @@ test('LiteSpeed require() em produção migra base existente após backup síncr
  try{
   await Promise.race([once(proc.stdout,'data'),once(proc,'exit').then(()=>{throw Error(log)}),new Promise((_,reject)=>setTimeout(()=>reject(Error('timeout')),5000))]);
   const base='http://127.0.0.1:'+port,headers={Authorization:'Basic '+Buffer.from('admin:'+pw).toString('base64')};
-  assert.deepEqual(await (await fetch(base+'/health')).json(),{status:'ok',version:'0.5.0'});
+  assert.deepEqual(await (await fetch(base+'/health')).json(),{status:'ok',version:'0.6.0'});
   const data=await (await fetch(base+'/admin/api/products',{headers})).json();
   assert.equal(data.products.length,1);assert.equal(data.products[0].observations.length,2);assert.equal(data.products[0].affiliateHistory.length,1);
   const backups=fs.readdirSync(path.join(d,'backups'));assert.equal(backups.length,1);
@@ -126,4 +141,19 @@ test('consulta manual exige confirmação de identidade e escopo para cálculo e
  assert.throws(()=>s.save({product:p,revision:p.revision,observation:obs},p.id),/identidade/);
  p=s.save({product:p,revision:p.revision,observation:{...obs,identityConfirmed:true}},p.id);assert.equal(p.observations[0].researchScope,'variante');assert.equal(productCalibration(p).experimentalCoverage,20);assert.equal(productCalibration(p).indice,null);
  }finally{s.db.close();fs.rmSync(d,{recursive:true,force:true})}
+});
+
+test('Publicação opt-in, sem sobrescrever evidências ou exigir nota; arquivamento e mudança de link ocultam a oferta',()=>{
+ const s=openCatalog(':memory:');try{
+ s.importPilot(researchFixture);let p=s.list()[0];const before=p;
+ assert.deepEqual(s.publicItems(),[]);
+ p=s.publish(p.id,{action:'publish',revision:p.revision,url:'https://meli.la/teste',width:60,confirmed:true});
+ assert.ok(isPublicProduct(p));assert.deepEqual(p.observations,before.observations);assert.deepEqual(p.researchEvidence,before.researchEvidence);assert.equal(p.status,'pesquisa');
+ assert.equal(s.publicItems().length,1);assert.deepEqual(Object.keys(s.publicItems()[0]).sort(),['category','name','url','width']);
+ assert.throws(()=>s.publish(p.id,{action:'unpublish',revision:before.revision}),/alterado/);
+ p=s.save({product:{...p,notes:'Anotação privada'},revision:p.revision},p.id);assert.ok(isPublicProduct(p));
+ p=s.save({product:p,revision:p.revision,affiliate:{url:'https://meli.la/outro',observedAt:localDate()}},p.id);assert.equal(s.publicItems().length,0);
+ p=s.publish(p.id,{action:'publish',revision:p.revision,url:'https://meli.la/outro',confirmed:true,width:null});assert.ok(isPublicProduct(p));
+ p=s.save({product:{...p,status:'arquivado'},revision:p.revision},p.id);assert.equal(s.publicItems().length,0);assert.equal(p.publication,undefined);
+ }finally{s.db.close()}
 });
