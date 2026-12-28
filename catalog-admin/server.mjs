@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {openCatalog} from './store.mjs';
 import {backupBeforeMigration} from './backup.mjs';
+import {calibrationOverview,productCalibration} from './indice.mjs';
 const root=path.dirname(fileURLToPath(import.meta.url)),production=process.env.NODE_ENV==='production';
 const user=process.env.ADMIN_USER||'admin',password=process.env.ADMIN_PASSWORD||'',origin=process.env.ADMIN_ORIGIN||'';
 if(password.length<16)throw Error('Defina ADMIN_PASSWORD com pelo menos 16 caracteres.');
@@ -17,15 +18,18 @@ function send(res,code,body,type='application/json; charset=utf-8',extra={}){res
 const json=(res,code,body)=>send(res,code,JSON.stringify(body));
 function auth(req,res){const key=req.socket.remoteAddress||'unknown';const t=Date.now();for(const [k,v] of attempts){if(t-v.start>60000)attempts.delete(k)}const a=attempts.get(key)||{start:t,count:0};if(a.count>=12){json(res,429,{error:'Muitas tentativas. Aguarde um minuto.'});return false}const h=req.headers.authorization||'';let ok=false;try{ok=h.startsWith('Basic ')&&equal(Buffer.from(h.slice(6),'base64').toString('utf8'),user+':'+password)}catch{}if(!ok){a.count++;attempts.set(key,a);send(res,401,'Autenticação necessária.','text/plain; charset=utf-8',{'WWW-Authenticate':'Basic realm="Conecta Catalogo", charset="UTF-8"'});return false}attempts.delete(key);return true}
 async function body(req){if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||''))throw Object.assign(Error('Formato JSON necessário.'),{status:415});let chunks=[],n=0;for await(const chunk of req){n+=chunk.length;if(n>2_000_000)throw Object.assign(Error('Arquivo muito grande.'),{status:413});chunks.push(chunk)}return JSON.parse(Buffer.concat(chunks).toString('utf8'))}
-const files={'/admin/':['index.html','text/html; charset=utf-8'],'/admin/app.js':['app.js','text/javascript; charset=utf-8'],'/admin/style.css':['style.css','text/css; charset=utf-8'],'/admin/research.js':['research.js','text/javascript; charset=utf-8']};
+const files={'/admin/':['index.html','text/html; charset=utf-8'],'/admin/app.js':['app.js','text/javascript; charset=utf-8'],'/admin/style.css':['style.css','text/css; charset=utf-8'],'/admin/research.js':['research.js','text/javascript; charset=utf-8'],'/admin/indice.js':['indice.js','text/javascript; charset=utf-8']};
 const server=http.createServer(async(req,res)=>{try{
- const u=new URL(req.url,'http://localhost'),p=u.pathname;if(p==='/health'&&['GET','HEAD'].includes(req.method))return json(res,200,{status:'ok',version:'0.4.1'});
+ const u=new URL(req.url,'http://localhost'),p=u.pathname;if(p==='/health'&&['GET','HEAD'].includes(req.method))return json(res,200,{status:'ok',version:'0.5.0'});
  if(p==='/'&&['GET','HEAD'].includes(req.method))return send(res,200,'<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="robots" content="noindex,nofollow"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Conecta Acabamentos — acesso restrito</title><h1>Conecta Acabamentos</h1><p>Ambiente interno de homologação. Nenhum produto publicado.</p><p><a href="/admin/">Acessar painel privado</a></p></html>','text/html; charset=utf-8');
  if(p!=='/admin'&&!p.startsWith('/admin/'))return json(res,404,{error:'Ambiente interno, sem site público nesta versão.'});
  if(!auth(req,res))return;
  if(p==='/admin'&&req.method==='GET')return send(res,302,'','text/plain',{Location:'/admin/'});
  if(files[p]&&req.method==='GET'){const [f,t]=files[p];return send(res,200,fs.readFileSync(path.join(root,'web',f)),t)}
  if(p==='/admin/api/products'&&req.method==='GET')return json(res,200,{products:catalog.list(),csrf:token});
+ if(p==='/admin/api/indice'&&req.method==='GET')return json(res,200,calibrationOverview(catalog.list()));
+ if(p==='/admin/api/indice/export'&&req.method==='GET')return send(res,200,JSON.stringify(calibrationOverview(catalog.list()),null,2),'application/json; charset=utf-8',{'Content-Disposition':'attachment; filename="conecta-indice-calibracao.json"'});
+ const idx=/^\/admin\/api\/indice\/product\/([a-f0-9-]{36})$/.exec(p);if(idx&&req.method==='GET'){const product=catalog.get(idx[1]);return product?json(res,200,productCalibration(product)):json(res,404,{error:'Produto não encontrado.'})}
  if(p==='/admin/api/research/queue'&&req.method==='GET')return json(res,200,catalog.queue());
  if(p==='/admin/api/research/export'&&req.method==='GET')return send(res,200,JSON.stringify(catalog.queue(),null,2),'application/json; charset=utf-8',{'Content-Disposition':'attachment; filename="conecta-fila-pesquisa.json"'});
  const cur=/^\/admin\/api\/research\/product\/([a-f0-9-]{36})$/.exec(p);if(cur&&req.method==='GET'){const result=catalog.curation(cur[1]);return result?json(res,200,result):json(res,404,{error:'Produto não encontrado.'})}

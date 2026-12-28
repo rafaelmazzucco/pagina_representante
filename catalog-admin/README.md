@@ -1,4 +1,4 @@
-# Conecta Acabamentos — catálogo interno v0.4.1
+# Conecta Acabamentos — catálogo interno v0.5.0
 
 Módulo independente do site institucional que está em revisão. Não publica páginas, não altera o sitemap e não calcula o Índice Conecta. Dados privados de pesquisa e links reais não são versionados no GitHub. O arquivo de importação é entregue separadamente.
 
@@ -73,3 +73,11 @@ A integração oficial com o Mercado Livre **não está ativa**. A documentaçã
 ## v0.4.1 — compatibilidade LiteSpeed/Hostinger
 
 O carregador `require()` do LiteSpeed não aceita ESM com `await` no nível superior. O backup pré-migração agora usa `VACUUM INTO` síncrono e consistente, inclusive para dados confirmados em WAL, com verificação de integridade antes de iniciar o servidor. Nenhuma alteração de esquema ou configuração adicional.
+
+## v0.5.0 — Índice Conecta v1.0: calibração interna
+
+A documentação entregue em 28/12/2026 define uma metodologia em **proposta para calibração**: 24 subcritérios, seis pesos que somam 100 pontos e uma amostra planejada de 50 gabinetes (10/15/15/7/3 por faixa de largura). Os 50 registros recebidos estão vazios; não se importam como produtos. O painel conta separadamente cadastros, grupos preliminares de modelos candidatos e produtos validados (zero). Uma faixa fora do plano ou grupo com medidas conflitantes não conta como candidato daquela faixa. Nenhum grupo preliminar comprova identidade ou equivalência.
+
+`indice.mjs` implementa as fórmulas determinísticas: média bayesiana, pontos de média ajustada, volume de avaliações, ponderação temporal, tabela de montagem, valor por custo completo, agregação de pontos verificados e confiança quando os componentes estiverem definidos. Cálculos isolados são experimentais. O diagnóstico executa apenas média ajustada/volume a partir da consulta direta mais recente, identificada e com escopo confirmado, nos últimos 30 dias (política operacional existente). Não converte evidências técnicas candidatas, resultados indexados, avaliações agregadas, comissões ou ausência de informação em notas. Só a média ajustada contribui para cobertura experimental, de até 20 pontos. A nota integral, confiança, classificações, ranking e publicação ficam indisponíveis enquanto as rubricas, agregações, requisitos essenciais, empates e amostra não forem validados. A calibração é restrita a gabinetes; outras categorias deverão ter regras próprias.
+
+O export autenticado `/admin/api/indice/export` gera diagnóstico privado sem termos comerciais ou links de afiliados. Consulta manual direta agora exige confirmação explícita de identidade, URL exata e permite registrar escopo estrutural. Registros antigos não recebem confirmação retroativa. A atualização mantém SQLite schema 4; não altera nem cria registros de validação e não requer reimportação. Todos os novos endpoints são privados; o carregamento via `require()` e a inicialização síncrona da Hostinger continuam preservados.

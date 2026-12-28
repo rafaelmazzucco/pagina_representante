@@ -1,6 +1,6 @@
 {
   "name": "conecta-catalog-admin",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -10,7 +10,7 @@
     "start": "node index.js",
     "research": "node research-cli.mjs",
     "test": "node --test test.mjs",
-    "build": "node --check index.js && node --check server.mjs && node --check store.mjs && node --check web/app.js && node --check web/research.js && node --check curation.mjs && node --check backup.mjs && node --check research-cli.mjs"
+    "build": "node --check index.js && node --check server.mjs && node --check store.mjs && node --check web/app.js && node --check web/research.js && node --check curation.mjs && node --check backup.mjs && node --check research-cli.mjs && node --check indice.mjs && node --check web/indice.js"
   },
   "main": "index.js"
 }

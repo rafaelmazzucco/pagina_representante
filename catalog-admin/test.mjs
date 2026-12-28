@@ -8,6 +8,7 @@ import {once} from 'node:events';
 import {openCatalog} from './store.mjs';
 import {backupBeforeMigration} from './backup.mjs';
 import {exactMarketUrl,analyzeCuration,localDate} from './curation.mjs';
+import {METHOD,adjustedRating,temporalWeight,mountingPoints,acquisitionValue,confidence,aggregatePoints,productCalibration,calibrationOverview} from './indice.mjs';
 const temp=()=>fs.mkdtempSync(path.join(os.tmpdir(),'conecta-catalog-'));
 const fixture={observacoes:[{observacao_id:'TEST-1',marketplace:'mercado_livre',nome_curto:'Produto de teste',categoria:'gabinetes',identificador_externo:'TEST',tipo_identificador:'catalog_product_page',consulta_em:'2026-12-28',url_fonte:'https://www.mercadolivre.com.br/teste',preco_observado_brl:100,avaliacao_observada:4.2,quantidade_avaliacoes_observada:null,especificacoes_declaradas:{largura_cm:60},validacao_afiliado:{date:'2026-12-28',link:'https://meli.la/teste',price:100,rating:4.2,soldLabel:'+100',seller:'Teste',notes:'Fixture fictícia',commission:14,windowHours:24}}]};
 test('importação atômica, idempotência, separação de registros, histórico e revisão',()=>{const d=temp(),dbPath=path.join(d,'catalog.sqlite');let s=openCatalog(dbPath);
@@ -23,7 +24,7 @@ test('importação atômica, idempotência, separação de registros, histórico
 test('API privada, CSRF, importação, alteração e exportação; site público ausente',async()=>{const d=temp(),pw='test-only-password-123456',port=32191;const proc=spawn(process.execPath,['-e',"require('./index.js')"],{cwd:path.dirname(new URL(import.meta.url).pathname),env:{...process.env,PORT:String(port),HOST:'127.0.0.1',CATALOG_STORAGE:d,ADMIN_PASSWORD:pw,NODE_ENV:'test'},stdio:['ignore','pipe','pipe']});let log='';proc.stderr.on('data',x=>log+=x);
  try{await Promise.race([once(proc.stdout,'data'),once(proc,'exit').then(()=>{throw Error(log)}),new Promise((_,reject)=>setTimeout(()=>reject(Error('timeout')),5000))]);
  const base='http://127.0.0.1:'+port,auth={'Authorization':'Basic '+Buffer.from('admin:'+pw).toString('base64')};
- const landing=await fetch(base+'/');assert.equal(landing.status,200);assert.equal(landing.headers.get('x-robots-tag'),'noindex, nofollow');assert.match(await landing.text(),/Acessar painel privado/);assert.equal((await fetch(base+'/health')).status,200);assert.equal((await fetch(base+'/qualquer-rota')).status,404);assert.equal((await fetch(base+'/admin/api/products')).status,401);assert.equal((await fetch(base+'/admin/api/research/queue')).status,401);assert.equal((await fetch(base+'/admin/api/research/export')).status,401);
+ const landing=await fetch(base+'/');assert.equal(landing.status,200);assert.equal(landing.headers.get('x-robots-tag'),'noindex, nofollow');assert.match(await landing.text(),/Acessar painel privado/);assert.equal((await fetch(base+'/health')).status,200);assert.equal((await fetch(base+'/qualquer-rota')).status,404);assert.equal((await fetch(base+'/admin/api/products')).status,401);assert.equal((await fetch(base+'/admin/api/research/queue')).status,401);assert.equal((await fetch(base+'/admin/api/research/export')).status,401);assert.equal((await fetch(base+'/admin/api/indice')).status,401);assert.equal((await fetch(base+'/admin/api/indice/export')).status,401);assert.equal((await fetch(base+'/admin/indice.js')).status,401);
  assert.equal((await fetch(base+'/admin/',{headers:auth})).status,200);
  let r=await fetch(base+'/admin/api/products',{headers:auth}),a=await r.json();assert.equal(a.products.length,0);assert.equal(r.headers.get('x-robots-tag'),'noindex, nofollow');
  const write=(url,data,headers={})=>fetch(base+'/admin/api/'+url,{method:'POST',headers:{...auth,'Content-Type':'application/json',...headers},body:JSON.stringify(data)});
@@ -35,9 +36,9 @@ test('API privada, CSRF, importação, alteração e exportação; site público
  let p=a.products[0];assert.equal((await write('products/'+p.id,{product:{...p,status:'revisao'},revision:p.revision},token)).status,200);
  assert.equal((await write('products/'+p.id,{product:p,revision:p.revision},token)).status,409);
  const queue=await (await fetch(base+'/admin/api/research/queue',{headers:auth})).json();assert.equal(queue.counts.active,1);assert.equal(queue.items[0].blocked,true);assert.equal('affiliateHistory' in queue.items[0],false);const bad={schema:'conecta-pesquisa-v1',records:[{externalId:'TEST',idType:'catalog_product_page'}]};assert.equal((await write('research/preview',bad)).status,403);const pv=await (await write('research/preview',bad,token)).json();assert.equal(pv.errors,1);assert.equal((await write('research/import',{batch:bad,token:pv.token},token)).status,400);
- const html=await (await fetch(base+'/admin/',{headers:auth})).text();assert.match(html,/Fila de curadoria/);assert.match(html,/research.js/);assert.equal((await fetch(base+'/admin/research.js',{headers:auth})).status,200);assert.equal((await fetch(base+'/admin/research.js')).status,401);
+ const html=await (await fetch(base+'/admin/',{headers:auth})).text();assert.match(html,/Fila de curadoria/);assert.match(html,/research.js/);assert.match(html,/indice.js/);assert.equal((await fetch(base+'/admin/indice.js',{headers:auth})).status,200);assert.equal((await fetch(base+'/admin/research.js',{headers:auth})).status,200);assert.equal((await fetch(base+'/admin/research.js')).status,401);
  assert.equal((await write('import',researchFixture,token)).status,200);
- const good=batch([evidence,observation]);const preview=await (await write('research/preview',good,token)).json();assert.equal(preview.added,2);assert.equal((await write('research/import',{batch:good,token:'stale'},token)).status,409);assert.equal((await write('research/import',{batch:good,token:preview.token},{...token,Origin:'https://evil.test'})).status,403);const imported=await (await write('research/import',{batch:good,token:preview.token},token)).json();assert.deepEqual(imported,{added:2,duplicates:0,products:1});const second=await (await write('research/preview',good,token)).json();assert.equal(second.duplicates,2);const data=await (await fetch(base+'/admin/api/products',{headers:auth})).json();const target=data.products.find(x=>x.externalId===marketId);const pa=await (await fetch(base+'/admin/api/research/product/'+target.id,{headers:auth})).json();assert.ok(pa.suggestions.material);assert.equal(pa.blocked,true);
+ const good=batch([evidence,observation]);const preview=await (await write('research/preview',good,token)).json();assert.equal(preview.added,2);assert.equal((await write('research/import',{batch:good,token:'stale'},token)).status,409);assert.equal((await write('research/import',{batch:good,token:preview.token},{...token,Origin:'https://evil.test'})).status,403);const imported=await (await write('research/import',{batch:good,token:preview.token},token)).json();assert.deepEqual(imported,{added:2,duplicates:0,products:1});const second=await (await write('research/preview',good,token)).json();assert.equal(second.duplicates,2);const data=await (await fetch(base+'/admin/api/products',{headers:auth})).json();const target=data.products.find(x=>x.externalId===marketId);const pa=await (await fetch(base+'/admin/api/research/product/'+target.id,{headers:auth})).json();assert.ok(pa.suggestions.material);assert.equal(pa.blocked,true);const cal=await (await fetch(base+'/admin/api/indice',{headers:auth})).json();assert.equal(cal.planned,50);assert.equal(cal.validated,0);assert.equal(cal.publicationBlocked,true);const cp=await (await fetch(base+'/admin/api/indice/product/'+target.id,{headers:auth})).json();assert.equal(cp.experimentalCoverage,20);assert.equal(cp.indice,null);assert.ok(cp.review.points>0);assert.equal(cp.publishable,false);
  let backup=await (await fetch(base+'/admin/api/export',{headers:auth})).json();assert.equal(backup.products.find(x=>x.externalId==='TEST').status,'revisao');assert.equal(backup.products.find(x=>x.externalId===marketId).researchEvidence.length,1);
  }finally{proc.kill();await once(proc,'exit');fs.rmSync(d,{recursive:true,force:true})}});
 
@@ -85,9 +86,44 @@ test('LiteSpeed require() em produção migra base existente após backup síncr
  try{
   await Promise.race([once(proc.stdout,'data'),once(proc,'exit').then(()=>{throw Error(log)}),new Promise((_,reject)=>setTimeout(()=>reject(Error('timeout')),5000))]);
   const base='http://127.0.0.1:'+port,headers={Authorization:'Basic '+Buffer.from('admin:'+pw).toString('base64')};
-  assert.deepEqual(await (await fetch(base+'/health')).json(),{status:'ok',version:'0.4.1'});
+  assert.deepEqual(await (await fetch(base+'/health')).json(),{status:'ok',version:'0.5.0'});
   const data=await (await fetch(base+'/admin/api/products',{headers})).json();
   assert.equal(data.products.length,1);assert.equal(data.products[0].observations.length,2);assert.equal(data.products[0].affiliateHistory.length,1);
   const backups=fs.readdirSync(path.join(d,'backups'));assert.equal(backups.length,1);
  }finally{if(proc.exitCode===null){proc.kill();await once(proc,'exit')}fs.rmSync(d,{recursive:true,force:true})}
+});
+
+test('metodologia 1.0: pesos, 24 subcritérios, 50 vagas e fórmulas verificáveis',()=>{
+ assert.equal(METHOD.criteria.reduce((s,c)=>s+c.weight,0),100);
+ assert.equal(METHOD.criteria.reduce((s,c)=>s+c.sub.length,0),24);
+ for(const c of METHOD.criteria)assert.equal(c.sub.reduce((s,x)=>s+x[2],0),c.weight);
+ assert.equal(METHOD.segments.reduce((s,x)=>s+x.target,0),50);
+ assert.equal(adjustedRating(5,30).rating,4.6);assert.ok(Math.abs(adjustedRating(5,30).points-18)<1e-9);assert.equal(adjustedRating(5,0),null);assert.equal(adjustedRating(0,20),null);assert.equal(adjustedRating(4,300).volume,100);
+ for(const [d,w] of [[0,1],[90,1],[91,.85],[180,.85],[181,.65],[365,.65],[366,.4]])assert.equal(temporalWeight(d),w);
+ assert.equal(temporalWeight(-1),null);assert.equal(mountingPoints('pes_ou_puxadores'),3.5);assert.equal(mountingPoints('inexistente'),null);assert.equal(acquisitionValue(80,800),100);assert.equal(acquisitionValue(80,0),null);
+ assert.equal(confidence({coverage:80,sources:95,reviewVolume:100,recency:100}),90.75);assert.equal(confidence({coverage:80,sources:95,reviewVolume:100}),null);
+ const empty=aggregatePoints();assert.equal(empty.normalized,null);assert.equal(empty.coverage,0);
+ const partial=aggregatePoints({material:{estrutura:0,acabamento:5}});assert.equal(partial.coverage,11);assert.equal(partial.earned,5);assert.equal(partial.normalized,100*5/11);assert.throws(()=>aggregatePoints({material:{estrutura:7}}),/limite/);
+});
+test('calibração não pontua buscas, fichas candidatas, dados agregados ou categorias fora do escopo',()=>{
+ const d=temp(),s=openCatalog(path.join(d,'catalog.sqlite'));try{
+ s.importPilot(researchFixture);let p=s.list()[0];const before=JSON.stringify(s.list());
+ let x=productCalibration(p);assert.equal(x.experimentalCoverage,0);assert.equal(x.review.status,'pendente');assert.equal(x.indice,null);
+ assert.equal(productCalibration({...p,category:'cubas'}).applicable,false);
+ assert.equal(productCalibration({...p,status:'arquivado'}).applicable,false);
+ let q=batch([evidence,observation]);s.importResearch(q,s.previewResearch(q).token);p=s.get(p.id);x=productCalibration(p);assert.equal(x.experimentalCoverage,20);assert.equal(x.criteria.find(c=>c.id==='material').candidateCount,1);assert.equal(x.criteria.find(c=>c.id==='material').earned,0);assert.equal(x.indice,null);assert.equal(x.confidence,null);assert.equal(x.validated,false);
+ assert.equal(productCalibration({...p,observations:p.observations.map(o=>({...o,researchScope:'agregado'}))}).experimentalCoverage,0);
+ assert.equal(productCalibration(p,'2027-03-01').experimentalCoverage,0);
+ assert.equal(productCalibration({...p,externalId:'MLB999999'}).experimentalCoverage,0);
+ const base={...p,modelKey:'grupo',specifications:{largura_cm:60}},other={...base,id:'another',externalId:'MLB12345679'};
+ const overview=calibrationOverview([base,other]);assert.equal(overview.records,2);assert.equal(overview.distinctCandidateModels,1);assert.equal(overview.segments[1].candidateModels,1);assert.equal(overview.validated,0);assert.equal(overview.segments[1].remaining,15);assert.equal('affiliateHistory' in overview.items[0],false);assert.equal(calibrationOverview([base,{...other,specifications:{largura_cm:80}}]).distinctCandidateModels,0);
+ const snapshot=JSON.stringify(s.list());calibrationOverview(s.list());assert.equal(JSON.stringify(s.list()),snapshot);assert.notEqual(snapshot,before);
+ }finally{s.db.close();fs.rmSync(d,{recursive:true,force:true})}
+});
+test('consulta manual exige confirmação de identidade e escopo para cálculo experimental',()=>{
+ const d=temp(),s=openCatalog(path.join(d,'catalog.sqlite'));try{
+ s.importPilot(researchFixture);let p=s.list()[0];const obs={date:localDate(),source:'anuncio_verificado',sourceUrl:marketUrl,rating:4.5,reviewCount:40,researchScope:'variante'};
+ assert.throws(()=>s.save({product:p,revision:p.revision,observation:obs},p.id),/identidade/);
+ p=s.save({product:p,revision:p.revision,observation:{...obs,identityConfirmed:true}},p.id);assert.equal(p.observations[0].researchScope,'variante');assert.equal(productCalibration(p).experimentalCoverage,20);assert.equal(productCalibration(p).indice,null);
+ }finally{s.db.close();fs.rmSync(d,{recursive:true,force:true})}
 });

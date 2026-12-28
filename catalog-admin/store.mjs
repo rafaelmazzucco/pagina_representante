@@ -48,7 +48,14 @@ export function openCatalog(filename){
  function checkConfirmed(p,observations){if(p.status==='conferido'&&(!p.technicalConfirmed||!p.technicalSource||!observations.some(o=>o.source==='anuncio_verificado'&&o.sourceUrl)))throw Error('Para marcar como conferido, confirme a ficha técnica e registre uma observação de anúncio verificado.');}
  function save(payload,id=null){return transaction(()=>{
   if(!payload||typeof payload!=='object')throw Error('Cadastro inválido.');let p=cleanProduct(payload.product||{}),old=id?row(id):null;if(id&&!old)throw Object.assign(Error('Produto não encontrado.'),{status:404});if(old&&payload.revision!==old.revision)throw Object.assign(Error('Cadastro alterado. Recarregue e tente novamente.'),{status:409});
-  const observation=payload.observation?cleanObservation(payload.observation):null,affiliate=payload.affiliate?cleanAffiliate(payload.affiliate):null,review=payload.review?cleanReview(payload.review):null;
+  let observation=payload.observation?cleanObservation(payload.observation):null;
+  const affiliate=payload.affiliate?cleanAffiliate(payload.affiliate):null,review=payload.review?cleanReview(payload.review):null;
+  if(observation?.source==='anuncio_verificado'){
+   if(payload.observation.identityConfirmed!==true||!exactMarketUrl(observation.sourceUrl,p.externalId,p.idType))throw Error('Consulta direta exige confirmar identidade e URL exata do anúncio.');
+   if(observation.date>today())throw Error('Data de consulta futura.');
+   const scope=choice(payload.observation.researchScope,REVIEW_SCOPES,'desconhecido');
+   observation={...observation,researchScope:scope,targetExternalId:p.externalId,targetIdType:p.idType,researchOrigin:'manual-verificado-v1'};
+  }
   checkConfirmed(p,[...(observation?[observation]:[]),...(old?history('observations',id):[])]);
   if(!id){id=randomUUID();db.prepare('INSERT INTO products(id,created_at,updated_at,doc) VALUES(?,?,?,?)').run(id,now(),now(),JSON.stringify(p))}else db.prepare('UPDATE products SET doc=?,updated_at=?,revision=revision+1 WHERE id=?').run(JSON.stringify(p),now(),id);
   if(observation)insertHistory('observations',id,observation);
