@@ -18,10 +18,10 @@ test('importação atômica, idempotência, separação de registros, histórico
  assert.throws(()=>s.importPilot({observacoes:[{...fixture.observacoes[0],observacao_id:'TEST-2'},{marketplace:'outro'}]}),/Apenas Mercado/);assert.equal(s.list().length,1);
  s.db.close();s=openCatalog(dbPath);assert.equal(s.list()[0].affiliateHistory.length,2);assert.equal(s.exportData().products.length,1);
  }finally{s.db.close();fs.rmSync(d,{recursive:true,force:true})}});
-test('API privada, CSRF, importação, alteração e exportação; site público ausente',async()=>{const d=temp(),pw='test-only-password-123456',port=32191;const proc=spawn(process.execPath,['server.mjs'],{cwd:path.dirname(new URL(import.meta.url).pathname),env:{...process.env,PORT:String(port),HOST:'127.0.0.1',CATALOG_STORAGE:d,ADMIN_PASSWORD:pw,NODE_ENV:'test'},stdio:['ignore','pipe','pipe']});let log='';proc.stderr.on('data',x=>log+=x);
+test('API privada, CSRF, importação, alteração e exportação; site público ausente',async()=>{const d=temp(),pw='test-only-password-123456',port=32191;const proc=spawn(process.execPath,['index.js'],{cwd:path.dirname(new URL(import.meta.url).pathname),env:{...process.env,PORT:String(port),HOST:'127.0.0.1',CATALOG_STORAGE:d,ADMIN_PASSWORD:pw,NODE_ENV:'test'},stdio:['ignore','pipe','pipe']});let log='';proc.stderr.on('data',x=>log+=x);
  try{await Promise.race([once(proc.stdout,'data'),once(proc,'exit').then(()=>{throw Error(log)}),new Promise((_,reject)=>setTimeout(()=>reject(Error('timeout')),5000))]);
  const base='http://127.0.0.1:'+port,auth={'Authorization':'Basic '+Buffer.from('admin:'+pw).toString('base64')};
- assert.equal((await fetch(base+'/')).status,404);assert.equal((await fetch(base+'/admin/api/products')).status,401);
+ const landing=await fetch(base+'/');assert.equal(landing.status,200);assert.equal(landing.headers.get('x-robots-tag'),'noindex, nofollow');assert.match(await landing.text(),/Acessar painel privado/);assert.equal((await fetch(base+'/health')).status,200);assert.equal((await fetch(base+'/qualquer-rota')).status,404);assert.equal((await fetch(base+'/admin/api/products')).status,401);
  assert.equal((await fetch(base+'/admin/',{headers:auth})).status,200);
  let r=await fetch(base+'/admin/api/products',{headers:auth}),a=await r.json();assert.equal(a.products.length,0);assert.equal(r.headers.get('x-robots-tag'),'noindex, nofollow');
  const write=(url,data,headers={})=>fetch(base+'/admin/api/'+url,{method:'POST',headers:{...auth,'Content-Type':'application/json',...headers},body:JSON.stringify(data)});
