@@ -17,6 +17,18 @@ const decode=r=>r?JSON.parse(r.doc):null;
 function cleanProduct(p){let name=str(p.name,200);if(!name)throw Error('Informe o nome do produto.');return {name,category:choice(p.category,CATEGORIES,'outros'),compareGroup:str(p.compareGroup,120),modelKey:str(p.modelKey,120),externalId:str(p.externalId,100),idType:str(p.idType,100),specifications:obj(p.specifications),notes:str(p.notes),technicalSource:url(p.technicalSource),technicalConfirmed:!!p.technicalConfirmed,imageRights:choice(p.imageRights,['pendente','autorizado','nao_autorizado'],'pendente'),status:choice(p.status,STATUS,'pesquisa')}}
 function cleanObservation(o){return {date:date(o.date),source:choice(o.source,SOURCES,'manual'),sourceUrl:url(o.sourceUrl),price:number(o.price,0,1e8),rating:number(o.rating,0,5),reviewCount:number(o.reviewCount,0,1e8,true),soldLabel:str(o.soldLabel,120),seller:str(o.seller,200),availability:choice(o.availability,['desconhecida','disponivel','indisponivel'],'desconhecida'),reviewScope:str(o.reviewScope,500),notes:str(o.notes)}}
 function cleanAffiliate(a){const link=url(a.url,true);let commission=number(a.commission,0,100);let windowHours=number(a.windowHours,24,168,true);if(windowHours!==null&&![24,168].includes(windowHours))throw Error('Janela deve ser 24h ou 7 dias.');if(!link)throw Error('Informe o link oficial de afiliado.');return {url:link,commission,windowHours,observedAt:date(a.observedAt),effectiveFrom:date(a.effectiveFrom,false),effectiveUntil:date(a.effectiveUntil,false),eligibility:choice(a.eligibility,['pendente','confirmada','inelegivel'],'pendente'),destination:choice(a.destination,['pendente','perfil_intermediario','produto'],'pendente'),commissionSource:str(a.commissionSource,500),notes:str(a.notes)}}
+// Publication is a separate explicit action, unrelated to the technical review or experimental Index.
+export function publicAffiliateUrl(value){
+ const link=url(value,true),u=new URL(link);
+ if(u.hostname==='meli.la'&&/^\/[A-Za-z0-9_-]+\/?$/.test(u.pathname)&&!u.hash)return link;
+ if(['www.mercadolivre.com.br','mercadolivre.com.br'].includes(u.hostname)&&(/^\/social\/[A-Za-z0-9_.-]+(?:\/[^?#]*)?$/.test(u.pathname)||u.searchParams.has('matt_tool'))&&!u.hash)return link;
+ throw Error('Cole o link oficial de afiliado gerado pelo Mercado Livre (preferencialmente meli.la).');
+}
+export function isPublicProduct(p,day=today()){
+ const pub=p?.publication,a=p?.affiliateHistory?.[0];
+ if(!pub||p.status==='arquivado'||!a||a.url!==pub.url||a.eligibility!=='confirmada'||a.effectiveFrom&&a.effectiveFrom>day||a.effectiveUntil&&a.effectiveUntil<day)return false;
+ try{return publicAffiliateUrl(pub.url)===pub.url&&pub.name===p.name&&pub.category===p.category}catch{return false}
+}
 function cleanReview(input){
  const criteria={};for(const key of Object.keys(CRITERIA)){
   const v=input.criteria?.[key]||{},status=choice(v.status,['pendente','em_analise','documentado'],'pendente'),sourceUrl=url(v.sourceUrl),notes=str(v.notes,3000);
@@ -57,12 +69,38 @@ export function openCatalog(filename){
    observation={...observation,researchScope:scope,targetExternalId:p.externalId,targetIdType:p.idType,researchOrigin:'manual-verificado-v1'};
   }
   checkConfirmed(p,[...(observation?[observation]:[]),...(old?history('observations',id):[])]);
+  // Preserve the separate authorization unless the product identity/content changes.
+  if(old){const previous=decode(old);if(previous.publication&&['name','category','externalId','idType'].every(k=>p[k]===previous[k])&&p.status!=='arquivado')p.publication=previous.publication;}
   if(!id){id=randomUUID();db.prepare('INSERT INTO products(id,created_at,updated_at,doc) VALUES(?,?,?,?)').run(id,now(),now(),JSON.stringify(p))}else db.prepare('UPDATE products SET doc=?,updated_at=?,revision=revision+1 WHERE id=?').run(JSON.stringify(p),now(),id);
   if(observation)insertHistory('observations',id,observation);
   if(affiliate)insertHistory('affiliate_terms',id,affiliate);
   if(review)insertHistory('editorial_reviews',id,review);
   return get(id);
  })}
+ function publish(id,input){return transaction(()=>{
+  const old=row(id);if(!old)throw Object.assign(Error('Produto não encontrado.'),{status:404});
+  if(!input||input.revision!==old.revision)throw Object.assign(Error('Cadastro alterado. Recarregue e tente novamente.'),{status:409});
+  const p=decode(old);
+  if(input.action==='unpublish'){delete p.publication;}
+  else if(input.action==='publish'){
+   if(p.status==='arquivado')throw Error('Reative o cadastro antes de publicar.');
+   if(input.confirmed!==true)throw Error('Confirme o produto e o link de afiliado antes de publicar.');
+   const link=publicAffiliateUrl(input.url);
+   const width=number(input.width,1,1000);
+   const previous=history('affiliate_terms',id)[0];
+   const same=previous?.url===link;
+   if(same&&(previous.effectiveUntil&&previous.effectiveUntil<today()||previous.effectiveFrom&&previous.effectiveFrom>today()||previous.eligibility==='inelegivel'))throw Error('Este link tem condição de afiliação incompatível. Registre um link ativo ou atualize as condições.');
+   // No invented commissions, prices, attribution windows, ratings or destination variants.
+   if(!same||previous.eligibility!=='confirmada')insertHistory('affiliate_terms',id,cleanAffiliate({
+    url:link,commission:same?previous.commission:null,windowHours:same?previous.windowHours:null,
+    observedAt:today(),effectiveFrom:same?previous.effectiveFrom:null,effectiveUntil:same?previous.effectiveUntil:null,eligibility:'confirmada',destination:input.destination==='produto'?'produto':input.destination==='perfil_intermediario'?'perfil_intermediario':same?previous.destination:'pendente',commissionSource:same?previous.commissionSource:'',notes:'Titular confirmou a associação do link ao produto para publicação. A atribuição de uma venda não foi testada.'
+   }));
+   p.publication={name:p.name,category:p.category,url:link,width,approvedDate:today()};
+  }else throw Error('Ação de publicação inválida.');
+  db.prepare('UPDATE products SET doc=?,updated_at=?,revision=revision+1 WHERE id=?').run(JSON.stringify(p),now(),id);
+  return get(id);
+ })}
+ function publicItems(){return list().filter(p=>isPublicProduct(p)).map(p=>({name:p.publication.name,category:p.publication.category,url:p.publication.url,width:p.publication.width})).sort((a,b)=>a.category.localeCompare(b.category)||a.name.localeCompare(b.name,'pt-BR'));}
  function importPilot(input){if(!input||!Array.isArray(input.observacoes)||input.observacoes.length>1000||!input.observacoes.length)throw Error('Selecione um JSON de pesquisa Conecta com observacoes.');return transaction(()=>{
   let added=0,skipped=0,extra=0;
   for(const o of input.observacoes){if(o.marketplace!=='mercado_livre')throw Error('Apenas Mercado Livre nesta etapa.');const key=str(o.observacao_id,160);if(!key)throw Error('Observação sem identificador.');let existing=db.prepare('SELECT id FROM products WHERE import_key=?').get(key),id=existing?.id;
@@ -122,5 +160,5 @@ export function openCatalog(filename){
   for(const id of new Set(pending.map(x=>x.id)))db.prepare('UPDATE products SET revision=revision+1,updated_at=? WHERE id=?').run(now(),id);
   return {added:pending.length,duplicates:preview.duplicates,products:new Set(pending.map(x=>x.id)).size};
  })}
- return {db,get,list,save,importPilot,previewResearch:input=>previewResearch(input).preview,importResearch,queue:()=>buildQueue(list()),curation:id=>{const p=get(id);return p?analyzeCuration(p):null},exportData:()=>({schemaVersion:3,exportedAt:now(),products:list()})}
+ return {db,get,list,save,publish,publicItems,importPilot,previewResearch:input=>previewResearch(input).preview,importResearch,queue:()=>buildQueue(list()),curation:id=>{const p=get(id);return p?analyzeCuration(p):null},exportData:()=>({schemaVersion:3,exportedAt:now(),products:list()})}
 }
