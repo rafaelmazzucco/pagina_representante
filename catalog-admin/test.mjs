@@ -30,6 +30,12 @@ test('API privada, CSRF, importação, alteração, exportação e vitrine públ
  const write=(url,data,headers={})=>fetch(base+'/admin/api/'+url,{method:'POST',headers:{...auth,'Content-Type':'application/json',...headers},body:JSON.stringify(data)});
  assert.equal((await write('import',fixture)).status,403);
  const token={'X-CSRF-Token':a.csrf};
+ assert.equal((await fetch(base+'/admin/api/market/status')).status,401);
+ const ms=await (await fetch(base+'/admin/api/market/status',{headers:auth})).json();
+ assert.equal(typeof ms.configured,'boolean');assert.equal('access_token' in ms,false);
+ assert.equal((await write('market/oauth/start',{})).status,403);
+ assert.equal((await fetch(base+'/admin/api/market/oauth/callback?code=TEST&state=invalid',{headers:auth,redirect:'manual'})).headers.get('location'),'/admin/?market=error');
+
  assert.equal((await write('import',fixture,{...token,Origin:'https://evil.test'})).status,403);
  assert.equal((await write('import',fixture,token)).status,200);
  a=await (await fetch(base+'/admin/api/products',{headers:auth})).json();assert.equal(a.products.length,1);
@@ -101,7 +107,7 @@ test('LiteSpeed require() em produção migra base existente após backup síncr
  try{
   await Promise.race([once(proc.stdout,'data'),once(proc,'exit').then(()=>{throw Error(log)}),new Promise((_,reject)=>setTimeout(()=>reject(Error('timeout')),5000))]);
   const base='http://127.0.0.1:'+port,headers={Authorization:'Basic '+Buffer.from('admin:'+pw).toString('base64')};
-  assert.deepEqual(await (await fetch(base+'/health')).json(),{status:'ok',version:'0.7.0'});
+  assert.deepEqual(await (await fetch(base+'/health')).json(),{status:'ok',version:'0.7.1'});
   const data=await (await fetch(base+'/admin/api/products',{headers})).json();
   assert.equal(data.products.length,1);assert.equal(data.products[0].observations.length,2);assert.equal(data.products[0].affiliateHistory.length,1);
   const backups=fs.readdirSync(path.join(d,'backups'));assert.equal(backups.length,1);
@@ -184,4 +190,38 @@ test('ML: consulta por link, autorização, dados incompletos e bloqueio de redi
  s.importMarket({...snap,observedAt:'2020-01-01T00:00:00.000Z'},opts);assert.equal(s.publicItems()[0].price,null);assert.equal(s.publicItems()[0].rating,null);
  }finally{s.db.close()}
  }finally{fs.rmSync(d,{recursive:true,force:true})}
+});
+
+test('OAuth Conecta: PKCE S256, state de uso único, persistência e rotação segura de refresh token',async()=>{
+ const {marketplace}=await import('./market.mjs');
+ const {createHash}=await import('node:crypto');
+ const dir=temp(),settings={ADMIN_ORIGIN:'https://conectaacabamentos.com.br',ML_CLIENT_ID:'123456',ML_CLIENT_SECRET:'segredo-ficticio'};
+ let verifier,authExchanges=0,refreshExchanges=0;
+ const id='MLB12345678',sourceUrl='https://produto.mercadolivre.com.br/MLB-12345678-teste-_JM';
+ const response=(v,status=200)=>new Response(JSON.stringify(v),{status});
+ const fake=async(url,opts)=>{
+  if(url.endsWith('/oauth/token')){
+   const p=opts.body;assert.equal(p.get('client_secret'),settings.ML_CLIENT_SECRET);
+   if(p.get('grant_type')==='authorization_code'){authExchanges++;verifier=p.get('code_verifier');assert.equal(p.get('redirect_uri'),settings.ADMIN_ORIGIN+'/admin/api/market/oauth/callback');assert.equal(p.get('code'),'TG-test');return response({access_token:'expired-test',refresh_token:'refresh-first',expires_in:1,scope:'read offline_access'})}
+   refreshExchanges++;assert.equal(p.get('grant_type'),'refresh_token');assert.equal(p.get('refresh_token'),'refresh-first');return response({access_token:'new-access',refresh_token:'refresh-next',expires_in:21600,scope:'read offline_access'});
+  }
+  assert.equal(opts.headers.Authorization,'Bearer new-access');
+  if(url.endsWith('/description'))return response({plain_text:'Descrição'});
+  if(url.includes('/reviews/'))return response({rating_average:4.1,paging:{total:5}});
+  return response({id,title:'Gabinete teste',status:'active',currency_id:'BRL',price:100,permalink:sourceUrl,pictures:[],attributes:[]});
+ };
+ try{
+ const m=marketplace(dir,settings,fake);assert.deepEqual(m.status(),{configured:true,connected:false,temporary:false,redirectUri:settings.ADMIN_ORIGIN+'/admin/api/market/oauth/callback'});
+ const u=new URL(m.oauthStart()),state=u.searchParams.get('state');
+ assert.equal(u.origin,'https://auth.mercadolivre.com.br');assert.equal(u.searchParams.get('code_challenge_method'),'S256');assert.equal(u.searchParams.get('scope'),'read offline_access');assert.ok(!u.href.includes(settings.ML_CLIENT_SECRET));
+ await assert.rejects(()=>m.oauthFinish(new URLSearchParams({state:'0'.repeat(64),code:'TG-test'})),/inválida/);
+ assert.equal(await m.oauthFinish(new URLSearchParams({state,code:'TG-test'})),true);assert.equal(createHash('sha256').update(verifier).digest('base64url'),u.searchParams.get('code_challenge'));assert.equal(authExchanges,1);
+ await assert.rejects(()=>m.oauthFinish(new URLSearchParams({state,code:'TG-test'})),/já utilizada/);
+ assert.equal(m.status().connected,true);const tokenFile=path.join(dir,'market-token.json');assert.equal(fs.statSync(tokenFile).mode&0o777,0o600);
+ const m2=marketplace(dir,settings,fake);const [p1,p2]=await Promise.all([m.preview('https://meli.la/abc',sourceUrl),m2.preview('https://meli.la/abc',sourceUrl)]);
+ assert.equal(p1.externalId,id);assert.equal(p2.externalId,id);assert.equal(refreshExchanges,1);assert.equal(JSON.parse(fs.readFileSync(tokenFile,'utf8')).refresh_token,'refresh-next');
+ const denied=new URL(m.oauthStart());assert.equal(await m.oauthFinish(new URLSearchParams({state:denied.searchParams.get('state'),error:'access_denied'})),false);
+ assert.equal(JSON.stringify(m.status()).includes('refresh-next'),false);
+ assert.equal(marketplace(dir,{},fake).status().configured,false);
+ }finally{fs.rmSync(dir,{recursive:true,force:true})}
 });
