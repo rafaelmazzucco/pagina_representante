@@ -1,0 +1,38 @@
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import {fileURLToPath} from 'node:url';
+import {openCatalog} from './store.mjs';
+const root=path.dirname(fileURLToPath(import.meta.url)),production=process.env.NODE_ENV==='production';
+const user=process.env.ADMIN_USER||'admin',password=process.env.ADMIN_PASSWORD||'',origin=process.env.ADMIN_ORIGIN||'';
+if(password.length<16)throw Error('Defina ADMIN_PASSWORD com pelo menos 16 caracteres.');
+if(production&&(!process.env.CATALOG_STORAGE||!path.isAbsolute(process.env.CATALOG_STORAGE)||!/^https:\/\/[^/]+$/.test(origin)))throw Error('Produção exige CATALOG_STORAGE absoluto e ADMIN_ORIGIN HTTPS sem barra final.');
+const dir=path.resolve(process.env.CATALOG_STORAGE||path.join(root,'storage'));if(production&&(dir===root||dir.startsWith(root+path.sep)))throw Error('CATALOG_STORAGE deve ficar fora da pasta de deploy.');
+fs.mkdirSync(dir,{recursive:true,mode:0o700});const catalog=openCatalog(path.join(dir,'catalog.sqlite'));
+const token=crypto.randomBytes(32).toString('hex'),digest=x=>crypto.createHash('sha256').update(String(x)).digest(),equal=(a,b)=>crypto.timingSafeEqual(digest(a),digest(b));
+const attempts=new Map();
+function send(res,code,body,type='application/json; charset=utf-8',extra={}){res.writeHead(code,{'Content-Type':type,'Cache-Control':'no-store','X-Robots-Tag':'noindex, nofollow','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",...(production?{'Strict-Transport-Security':'max-age=31536000'}:{}),...extra});res.end(body)}
+const json=(res,code,body)=>send(res,code,JSON.stringify(body));
+function auth(req,res){const key=req.socket.remoteAddress||'unknown';const t=Date.now();for(const [k,v] of attempts){if(t-v.start>60000)attempts.delete(k)}const a=attempts.get(key)||{start:t,count:0};if(a.count>=12){json(res,429,{error:'Muitas tentativas. Aguarde um minuto.'});return false}const h=req.headers.authorization||'';let ok=false;try{ok=h.startsWith('Basic ')&&equal(Buffer.from(h.slice(6),'base64').toString('utf8'),user+':'+password)}catch{}if(!ok){a.count++;attempts.set(key,a);send(res,401,'Autenticação necessária.','text/plain; charset=utf-8',{'WWW-Authenticate':'Basic realm="Conecta Catalogo", charset="UTF-8"'});return false}attempts.delete(key);return true}
+async function body(req){if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||''))throw Object.assign(Error('Formato JSON necessário.'),{status:415});let chunks=[],n=0;for await(const chunk of req){n+=chunk.length;if(n>2_000_000)throw Object.assign(Error('Arquivo muito grande.'),{status:413});chunks.push(chunk)}return JSON.parse(Buffer.concat(chunks).toString('utf8'))}
+const files={'/admin/':['index.html','text/html; charset=utf-8'],'/admin/app.js':['app.js','text/javascript; charset=utf-8'],'/admin/style.css':['style.css','text/css; charset=utf-8']};
+const server=http.createServer(async(req,res)=>{try{
+ const u=new URL(req.url,'http://localhost'),p=u.pathname;if(p==='/health'&&req.method==='GET')return json(res,200,{status:'ok',version:'0.2.0'});
+ if(p!=='/admin'&&!p.startsWith('/admin/'))return json(res,404,{error:'Ambiente interno, sem site público nesta versão.'});
+ if(!auth(req,res))return;
+ if(p==='/admin'&&req.method==='GET')return send(res,302,'','text/plain',{Location:'/admin/'});
+ if(files[p]&&req.method==='GET'){const [f,t]=files[p];return send(res,200,fs.readFileSync(path.join(root,'web',f)),t)}
+ if(p==='/admin/api/products'&&req.method==='GET')return json(res,200,{products:catalog.list(),csrf:token});
+ if(p==='/admin/api/export'&&req.method==='GET')return send(res,200,JSON.stringify(catalog.exportData(),null,2),'application/json; charset=utf-8',{'Content-Disposition':'attachment; filename="conecta-catalogo-backup.json"'});
+ if(req.method==='POST'){
+  if(!equal(req.headers['x-csrf-token']||'',token))return json(res,403,{error:'Sessão inválida. Recarregue.'});
+  if(req.headers.origin&&req.headers.origin!==(origin||'http://'+req.headers.host))return json(res,403,{error:'Origem não autorizada.'});
+  const payload=await body(req);
+  if(p==='/admin/api/products')return json(res,201,{product:catalog.save(payload)});
+  if(p==='/admin/api/import')return json(res,200,catalog.importPilot(payload));
+  const match=/^\/admin\/api\/products\/([a-f0-9-]{36})$/.exec(p);if(match)return json(res,200,{product:catalog.save(payload,match[1])});
+ }
+ return json(res,404,{error:'Rota não encontrada.'});
+ }catch(e){console.error('Admin:',e.message);if(!res.headersSent)json(res,e.status||400,{error:e.status||!(e.code&&String(e.code).startsWith('ERR_SQLITE'))?String(e.message).slice(0,350):'Não foi possível salvar o cadastro.'});else res.end()}});
+server.listen(Number(process.env.PORT||3000),process.env.HOST||'0.0.0.0',()=>console.log('Conecta catálogo: servidor disponível'));
