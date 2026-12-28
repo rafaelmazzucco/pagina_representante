@@ -19,3 +19,4 @@
 .index-candidates{display:grid;gap:8px;margin-bottom:16px}
 .index-candidates b{overflow-wrap:anywhere}
 #identityConfirmed{width:20px;min-height:20px;accent-color:var(--forest)}
+.advanced{margin-top:18px}.advanced>summary,#technical-details>summary{cursor:pointer;color:var(--forest);font-weight:700;padding:10px 0}.advanced>section:first-of-type{margin-top:14px}.item-actions{display:grid;gap:7px;justify-self:stretch}.item-actions button{width:100%}dialog{width:min(calc(100% - 24px),570px);max-height:90dvh;border:1px solid var(--line);border-radius:14px;padding:20px;color:var(--ink);background:white;box-shadow:0 25px 80px #26352c30}dialog::backdrop{background:#20272090}dialog .fields{margin:15px 0}dialog .savebar{margin-top:18px}dialog .toggle{align-items:flex-start}dialog .toggle input{flex:none}dialog .sectionhead{align-items:flex-start}dialog .sectionhead p{overflow-wrap:anywhere}
