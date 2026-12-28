@@ -1,0 +1,17 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Catálogo interno | Conecta Acabamentos</title><link rel="stylesheet" href="/admin/style.css"></head>
+<body><header><div class="top"><div class="brand"><b>conecta</b><span>acabamentos</span></div><span class="environment">Homologação interna</span></div></header><main>
+<div class="intro"><div><p class="eyebrow">Curadoria de produtos</p><h1>Catálogo</h1><p>Organize produtos, fontes e condições de afiliação antes de qualquer publicação.</p></div><button id="new" class="primary">+ Novo produto</button></div>
+<div class="stats" id="stats" aria-label="Resumo"></div>
+<section id="catalog" class="panel">
+<div class="sectionhead"><div><h2>Produtos em análise</h2><p id="count"></p></div><div class="actions"><button id="import" class="secondary">Importar pesquisa</button><input type="file" id="file" accept=".json,application/json" hidden><a class="secondary button" href="/admin/api/export">Exportar backup</a></div></div>
+<div class="filters"><label>Pesquisar<input id="search" type="search" placeholder="Nome, ID ou modelo"></label><label>Categoria<select id="category"><option value="">Todas</option></select></label><label>Etapa<select id="status"><option value="">Todas</option></select></label><label>Monetização<select id="affiliate-filter"><option value="">Todas</option><option value="yes">Com link</option><option value="no">Sem link</option></select></label></div>
+<div id="list" aria-live="polite"></div>
+</section>
+<section id="editor" class="panel" hidden>
+<div class="sectionhead"><div><h2 id="editor-title">Editar produto</h2><p>Alterações ficam no catálogo interno, não no site público.</p></div><button id="close" class="secondary" type="button">Voltar à lista</button></div>
+<form id="form"><fieldset><legend>Identificação do produto</legend><div id="product-fields" class="fields"></div></fieldset>
+<fieldset><legend>Observações de mercado</legend><p>Registre uma nova consulta somente quando tiver dados de uma fonte identificada.</p><label class="toggle"><input type="checkbox" id="obs-enabled">Adicionar observação</label><div id="obs-fields" class="fields" hidden></div><div id="obs-history"></div></fieldset>
+<fieldset><legend>Monetização · Mercado Livre</legend><p>Preserve o link oficial. Comissão e janela dependem das condições do programa; não alteram a avaliação editorial.</p><label class="toggle"><input type="checkbox" id="affiliate-enabled">Registrar novas condições</label><div id="affiliate-fields" class="fields" hidden></div><div id="affiliate-history"></div></fieldset>
+<div class="savebar"><button class="primary" type="submit">Salvar cadastro interno</button><button class="secondary" id="cancel" type="button">Cancelar</button></div></form></section>
+<p role="status" id="notice" class="notice" hidden></p>
+<footer>Conecta Acabamentos · Base em homologação · Nenhum produto publicado</footer></main><script src="/admin/app.js" defer></script></body></html>
