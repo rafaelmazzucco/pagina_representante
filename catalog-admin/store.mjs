@@ -1,5 +1,6 @@
 import {DatabaseSync} from 'node:sqlite';
-import {randomUUID} from 'node:crypto';
+import {randomUUID,createHash} from 'node:crypto';
+import {analyzeCuration,buildQueue,validIdentity,exactMarketUrl,REVIEW_SCOPES} from './curation.mjs';
 export const CATEGORIES=['gabinetes','cubas','torneiras','espelhos','paineis','rodapes','outros'];
 export const STATUS=['pesquisa','revisao','conferido','arquivado'];
 export const CRITERIA=Object.freeze({material:20,custo_beneficio:15,avaliacoes:40,funcionalidade:10,instalacao:10,logistica:5});
@@ -32,12 +33,15 @@ export function openCatalog(filename){
  CREATE TABLE IF NOT EXISTS observations(seq INTEGER PRIMARY KEY AUTOINCREMENT,product_id TEXT NOT NULL REFERENCES products(id),import_key TEXT UNIQUE,recorded_at TEXT NOT NULL,doc TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS affiliate_terms(seq INTEGER PRIMARY KEY AUTOINCREMENT,product_id TEXT NOT NULL REFERENCES products(id),import_key TEXT UNIQUE,recorded_at TEXT NOT NULL,doc TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS editorial_reviews(seq INTEGER PRIMARY KEY AUTOINCREMENT,product_id TEXT NOT NULL REFERENCES products(id),import_key TEXT UNIQUE,recorded_at TEXT NOT NULL,doc TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS research_evidence(seq INTEGER PRIMARY KEY AUTOINCREMENT,product_id TEXT NOT NULL REFERENCES products(id),import_key TEXT UNIQUE,recorded_at TEXT NOT NULL,doc TEXT NOT NULL);
+ CREATE INDEX IF NOT EXISTS evidence_product ON research_evidence(product_id,seq);
  CREATE INDEX IF NOT EXISTS review_product ON editorial_reviews(product_id,seq);
  CREATE INDEX IF NOT EXISTS obs_product ON observations(product_id,seq);
- CREATE INDEX IF NOT EXISTS terms_product ON affiliate_terms(product_id,seq);`);
+ CREATE INDEX IF NOT EXISTS terms_product ON affiliate_terms(product_id,seq);
+ PRAGMA user_version=4;`);
  const row=(id)=>db.prepare('SELECT * FROM products WHERE id=?').get(id);
  const history=(table,id)=>db.prepare('SELECT seq,recorded_at,doc FROM '+table+' WHERE product_id=? ORDER BY seq DESC').all(id).map(r=>({seq:r.seq,recordedAt:r.recorded_at,...decode(r)}));
- function get(id){const p=row(id);if(!p)return null;return {id:p.id,revision:p.revision,createdAt:p.created_at,updatedAt:p.updated_at,...decode(p),observations:history('observations',id),affiliateHistory:history('affiliate_terms',id),editorialHistory:history('editorial_reviews',id)}}
+ function get(id){const p=row(id);if(!p)return null;return {id:p.id,revision:p.revision,createdAt:p.created_at,updatedAt:p.updated_at,...decode(p),observations:history('observations',id),affiliateHistory:history('affiliate_terms',id),editorialHistory:history('editorial_reviews',id),researchEvidence:history('research_evidence',id)}}
  function list(){return db.prepare('SELECT id FROM products ORDER BY created_at,id').all().map(r=>get(r.id))}
  function transaction(fn){db.exec('BEGIN IMMEDIATE');try{let result=fn();db.exec('COMMIT');return result}catch(e){db.exec('ROLLBACK');throw e}}
  function insertHistory(table,id,doc,key=null){if(table==='affiliate_terms'&&doc.effectiveFrom&&doc.effectiveUntil&&doc.effectiveUntil<doc.effectiveFrom)throw Error('Fim de vigência anterior ao início.');db.prepare('INSERT INTO '+table+'(product_id,import_key,recorded_at,doc) VALUES(?,?,?,?)').run(id,key,now(),JSON.stringify(doc))}
@@ -65,5 +69,51 @@ export function openCatalog(filename){
    }
   }return {added,skipped,extra,total:list().length}
  })}
- return {db,get,list,save,importPilot,exportData:()=>({schemaVersion:2,exportedAt:now(),products:list()})}
+ function previewResearch(input){
+  if(!input||input.schema!=='conecta-pesquisa-v1'||!Array.isArray(input.records)||!input.records.length||input.records.length>500)throw Error('Arquivo inválido. Use um lote conecta-pesquisa-v1 de 1 a 500 registros.');
+  const products=list(),seen=new Set(),rows=[],pending=[];
+  for(const [index,r] of input.records.entries()){
+   try{
+    if(!r||typeof r!=='object'||Array.isArray(r))throw Error('Registro inválido.');
+    if(!validIdentity(r.externalId,r.idType))throw Error('Identificador ou tipo inválido.');
+    const matches=products.filter(p=>p.externalId===r.externalId&&p.idType===r.idType&&p.status!=='arquivado'&&(!r.productId||p.id===r.productId));
+    if(matches.length!==1)throw Error(matches.length?'Mais de um cadastro corresponde. Informe productId da fila.':'Cadastro correspondente não encontrado ou arquivado.');
+    const p=matches[0],d=date(r.date);if(d>today())throw Error('Data de consulta futura.');
+    let doc,table;
+    if(r.kind==='market'){
+     if(!['indice_web','anuncio_verificado'].includes(r.source))throw Error('Origem de mercado inválida.');
+     if(!exactMarketUrl(r.sourceUrl,r.externalId,r.idType))throw Error('A URL deve corresponder ao ID e ao tipo de produto do Mercado Livre.');
+     const notes=str(r.notes,3000);if(!notes)throw Error('Descreva a consulta e a origem das informações.');
+     if(r.source==='anuncio_verificado'&&r.identityConfirmed!==true)throw Error('Consulta direta exige confirmação explícita da identidade do anúncio.');
+     const researchScope=choice(r.reviewScope,REVIEW_SCOPES,'desconhecido');
+     doc={...cleanObservation({...r,reviewScope:r.source==='indice_web'?'desconhecido':researchScope,availability:r.source==='indice_web'?'desconhecida':r.availability,notes}),researchScope:r.source==='indice_web'?'desconhecido':researchScope,researchOrigin:'lote-v1',targetExternalId:r.externalId,targetIdType:r.idType};
+     if(doc.price==null&&doc.rating==null&&doc.reviewCount==null&&doc.availability==='desconhecida'&&!doc.seller)throw Error('Nenhuma informação de mercado registrada.');
+     table='observations';
+    }else if(r.kind==='technical'){
+     const criterion=str(r.criterion,40);if(!['material','funcionalidade','instalacao'].includes(criterion))throw Error('Ficha técnica deve se referir a material, funcionalidade ou instalação.');
+     const sourceUrl=url(r.sourceUrl),summary=str(r.summary,1000),matchNotes=str(r.matchNotes,1000),modelReference=str(r.modelReference,200);
+     if(!sourceUrl||!summary||!matchNotes||!modelReference)throw Error('Informe fonte, evidência, referência e ressalva de correspondência.');
+     const matchLevel=choice(r.matchLevel,['candidato','codigo_coincidente'],'candidato');
+     doc={date:d,source:'ficha_fabricante',sourceUrl,criterion,summary,modelReference,matchLevel,matchNotes,reviewState:'pendente',targetExternalId:r.externalId,targetIdType:r.idType};table='research_evidence';
+    }else throw Error('Tipo de registro não reconhecido.');
+    // Content-addressed: repeat import of the same normalized evidence is a no-op.
+    const key='research:'+createHash('sha256').update(JSON.stringify([p.id,table,doc])).digest('hex');
+    const duplicate=seen.has(key)||!!db.prepare('SELECT 1 FROM '+table+' WHERE import_key=?').get(key);seen.add(key);
+    rows.push({index:index+1,productId:p.id,name:p.name,externalId:p.externalId,kind:r.kind,sourceUrl:doc.sourceUrl,description:r.kind==='technical'?doc.summary:('Consulta '+doc.date+' · '+doc.source),status:duplicate?'duplicado':'novo'});
+    if(!duplicate)pending.push({key,id:p.id,table,doc,revision:p.revision});
+   }catch(e){rows.push({index:index+1,status:'erro',externalId:typeof r?.externalId==='string'?r.externalId.slice(0,100):'',error:String(e.message).slice(0,250)})}
+  }
+  const count=state=>rows.filter(r=>r.status===state).length;
+  const token=createHash('sha256').update(JSON.stringify({rows,pending})).digest('hex');
+  return {preview:{total:rows.length,added:count('novo'),duplicates:count('duplicado'),errors:count('erro'),rows,token},pending};
+ }
+ function importResearch(input,expectedToken){return transaction(()=>{
+  const {preview,pending}=previewResearch(input);
+  if(preview.errors)throw Error('Corrija os erros da prévia. Nenhum registro foi importado.');
+  if(expectedToken!==preview.token)throw Object.assign(Error('A prévia ficou desatualizada. Confira o lote novamente.'),{status:409});
+  for(const entry of pending)insertHistory(entry.table,entry.id,entry.doc,entry.key);
+  for(const id of new Set(pending.map(x=>x.id)))db.prepare('UPDATE products SET revision=revision+1,updated_at=? WHERE id=?').run(now(),id);
+  return {added:pending.length,duplicates:preview.duplicates,products:new Set(pending.map(x=>x.id)).size};
+ })}
+ return {db,get,list,save,importPilot,previewResearch:input=>previewResearch(input).preview,importResearch,queue:()=>buildQueue(list()),curation:id=>{const p=get(id);return p?analyzeCuration(p):null},exportData:()=>({schemaVersion:3,exportedAt:now(),products:list()})}
 }
