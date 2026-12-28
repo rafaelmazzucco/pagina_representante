@@ -34,3 +34,15 @@ test('API privada, CSRF, importação, alteração e exportação; site público
  assert.equal((await write('products/'+p.id,{product:p,revision:p.revision},token)).status,409);
  let backup=await (await fetch(base+'/admin/api/export',{headers:auth})).json();assert.equal(backup.products[0].status,'revisao');
  }finally{proc.kill();await once(proc,'exit');fs.rmSync(d,{recursive:true,force:true})}});
+
+test('migração aditiva e revisão editorial sem pontuação ou interferência comercial',()=>{const d=temp(),dbPath=path.join(d,'catalog.sqlite');let s=openCatalog(dbPath);
+ try{ s.importPilot(fixture); const original=s.list()[0]; s.db.exec('DROP TABLE editorial_reviews');s.db.close();s=openCatalog(dbPath);let p=s.get(original.id);assert.deepEqual(p,original);assert.deepEqual(p.editorialHistory,[]);
+ const review={date:'2026-12-28',criteria:{material:{status:'documentado',sourceUrl:'https://example.com/ficha',notes:'Evidência de teste'}},conflict:'vinculo_declarado',conflictNotes:'Vínculo fictício'};
+ assert.throws(()=>s.save({product:p,revision:p.revision,review:{...review,criteria:{material:{status:'documentado'}}}},p.id),/exige fonte/);
+ assert.throws(()=>s.save({product:p,revision:p.revision,review:{...review,conflictNotes:''}},p.id),/Descreva o vínculo/);
+ assert.deepEqual(s.get(p.id),p);
+ p=s.save({product:p,revision:p.revision,review},p.id);assert.equal(p.editorialHistory.length,1);assert.equal(p.editorialHistory[0].criteria.avaliacoes.status,'pendente');assert.equal(p.editorialHistory[0].criteria.material.status,'documentado');assert.equal('score' in p.editorialHistory[0],false);assert.deepEqual(p.observations,original.observations);assert.deepEqual(p.affiliateHistory,original.affiliateHistory);
+ const first=p.editorialHistory[0];p=s.save({product:p,revision:p.revision,affiliate:{url:'https://meli.la/teste',commission:8,observedAt:'2026-12-28'}},p.id);assert.deepEqual(p.editorialHistory,[first]);
+ p=s.save({product:p,revision:p.revision,review:{...review,criteria:{}}},p.id);assert.equal(p.editorialHistory.length,2);assert.deepEqual(p.editorialHistory[1],first);assert.equal(s.exportData().schemaVersion,2);
+ s.db.close();s=openCatalog(dbPath);assert.deepEqual(s.get(p.id),p);assert.deepEqual(s.importPilot(fixture),{added:0,skipped:1,extra:0,total:1});
+ }finally{s.db.close();fs.rmSync(d,{recursive:true,force:true})}});
