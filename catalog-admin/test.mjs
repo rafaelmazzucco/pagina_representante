@@ -24,7 +24,7 @@ test('importação atômica, idempotência, separação de registros, histórico
 test('API privada, CSRF, importação, alteração, exportação e vitrine pública',async()=>{const d=temp(),pw='test-only-password-123456',port=32191;const proc=spawn(process.execPath,['-e',"require('./index.js')"],{cwd:path.dirname(new URL(import.meta.url).pathname),env:{...process.env,PORT:String(port),HOST:'127.0.0.1',CATALOG_STORAGE:d,ADMIN_PASSWORD:pw,NODE_ENV:'test'},stdio:['ignore','pipe','pipe']});let log='';proc.stderr.on('data',x=>log+=x);
  try{await Promise.race([once(proc.stdout,'data'),once(proc,'exit').then(()=>{throw Error(log)}),new Promise((_,reject)=>setTimeout(()=>reject(Error('timeout')),5000))]);
  const base='http://127.0.0.1:'+port,auth={'Authorization':'Basic '+Buffer.from('admin:'+pw).toString('base64')};
- const landing=await fetch(base+'/');assert.equal(landing.status,200);assert.equal(landing.headers.get('x-robots-tag'),'index, follow');assert.match(await landing.text(),/Escolha melhor os acabamentos/);assert.equal((await fetch(base+'/health')).status,200);assert.equal((await fetch(base+'/qualquer-rota')).status,404);assert.equal((await fetch(base+'/admin/api/products')).status,401);assert.equal((await fetch(base+'/admin/api/research/queue')).status,401);assert.equal((await fetch(base+'/admin/api/research/export')).status,401);assert.equal((await fetch(base+'/admin/api/indice')).status,401);assert.equal((await fetch(base+'/admin/api/indice/export')).status,401);assert.equal((await fetch(base+'/admin/indice.js')).status,401);
+ const landing=await fetch(base+'/');assert.equal(landing.status,200);assert.equal(landing.headers.get('x-robots-tag'),'index, follow');assert.match(await landing.text(),/Encontre seus acabamentos/);assert.equal((await fetch(base+'/health')).status,200);assert.equal((await fetch(base+'/qualquer-rota')).status,404);assert.equal((await fetch(base+'/admin/api/products')).status,401);assert.equal((await fetch(base+'/admin/api/research/queue')).status,401);assert.equal((await fetch(base+'/admin/api/research/export')).status,401);assert.equal((await fetch(base+'/admin/api/indice')).status,401);assert.equal((await fetch(base+'/admin/api/indice/export')).status,401);assert.equal((await fetch(base+'/admin/indice.js')).status,401);
  assert.equal((await fetch(base+'/admin/',{headers:auth})).status,200);
  let r=await fetch(base+'/admin/api/products',{headers:auth}),a=await r.json();assert.equal(a.products.length,0);assert.equal(r.headers.get('x-robots-tag'),'noindex, nofollow');
  const write=(url,data,headers={})=>fetch(base+'/admin/api/'+url,{method:'POST',headers:{...auth,'Content-Type':'application/json',...headers},body:JSON.stringify(data)});
@@ -101,7 +101,7 @@ test('LiteSpeed require() em produção migra base existente após backup síncr
  try{
   await Promise.race([once(proc.stdout,'data'),once(proc,'exit').then(()=>{throw Error(log)}),new Promise((_,reject)=>setTimeout(()=>reject(Error('timeout')),5000))]);
   const base='http://127.0.0.1:'+port,headers={Authorization:'Basic '+Buffer.from('admin:'+pw).toString('base64')};
-  assert.deepEqual(await (await fetch(base+'/health')).json(),{status:'ok',version:'0.6.0'});
+  assert.deepEqual(await (await fetch(base+'/health')).json(),{status:'ok',version:'0.7.0'});
   const data=await (await fetch(base+'/admin/api/products',{headers})).json();
   assert.equal(data.products.length,1);assert.equal(data.products[0].observations.length,2);assert.equal(data.products[0].affiliateHistory.length,1);
   const backups=fs.readdirSync(path.join(d,'backups'));assert.equal(backups.length,1);
@@ -149,11 +149,39 @@ test('Publicação opt-in, sem sobrescrever evidências ou exigir nota; arquivam
  assert.deepEqual(s.publicItems(),[]);
  p=s.publish(p.id,{action:'publish',revision:p.revision,url:'https://meli.la/teste',width:60,confirmed:true});
  assert.ok(isPublicProduct(p));assert.deepEqual(p.observations,before.observations);assert.deepEqual(p.researchEvidence,before.researchEvidence);assert.equal(p.status,'pesquisa');
- assert.equal(s.publicItems().length,1);assert.deepEqual(Object.keys(s.publicItems()[0]).sort(),['category','name','url','width']);
+ assert.equal(s.publicItems().length,1);assert.deepEqual(Object.keys(s.publicItems()[0]).sort(),['attributes','category','description','id','images','name','observedAt','price','rating','reviewCount','summary','url','width']);
  assert.throws(()=>s.publish(p.id,{action:'unpublish',revision:before.revision}),/alterado/);
  p=s.save({product:{...p,notes:'Anotação privada'},revision:p.revision},p.id);assert.ok(isPublicProduct(p));
  p=s.save({product:p,revision:p.revision,affiliate:{url:'https://meli.la/outro',observedAt:localDate()}},p.id);assert.equal(s.publicItems().length,0);
  p=s.publish(p.id,{action:'publish',revision:p.revision,url:'https://meli.la/outro',confirmed:true,width:null});assert.ok(isPublicProduct(p));
  p=s.save({product:{...p,status:'arquivado'},revision:p.revision},p.id);assert.equal(s.publicItems().length,0);assert.equal(p.publication,undefined);
  }finally{s.db.close()}
+});
+
+test('ML: consulta por link, autorização, dados incompletos e bloqueio de redirecionamentos externos',async()=>{
+ const {marketplace,itemId,resolveItem,imageUrl}=await import('./market.mjs');
+ const d=temp();try{
+ const url='https://produto.mercadolivre.com.br/MLB-12345678-gabinete-_JM',id='MLB12345678';
+ assert.equal(itemId(url),id);assert.equal(itemId('https://www.mercadolivre.com.br/gabinete/p/MLB12345678'),null);
+ assert.throws(()=>itemId('https://mercadolivre.com.br.evil.test/MLB-12345678'),/oficiais/);
+ assert.equal(imageUrl('https://evil.test/x.jpg'),'');assert.equal(imageUrl('https://http2.mlstatic.com/x.jpg'),'https://http2.mlstatic.com/x.jpg');
+ const reply=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'content-type':'application/json'}});
+ assert.equal(await resolveItem('https://meli.la/abc',async()=>new Response(null,{status:302,headers:{location:url}})),id);
+ assert.equal(await resolveItem('https://meli.la/abc',async()=>new Response(null,{status:302,headers:{location:'https://www.mercadolivre.com.br/social/alguem'}})),null);
+ await assert.rejects(()=>resolveItem('https://meli.la/abc',async()=>new Response(null,{status:302,headers:{location:'https://127.0.0.1/test'}})),/oficiais/);
+ const fake=async(u,options)=>{assert.equal(options.headers.Authorization,'Bearer test-only');if(u.endsWith('/description'))return reply({plain_text:'Descrição teste.'});if(u.includes('/reviews/'))return reply({rating_average:4.7,paging:{total:12}});return reply({id,title:'Gabinete teste',permalink:url,status:'active',currency_id:'BRL',price:543.01,pictures:[{secure_url:'https://http2.mlstatic.com/a.jpg'},{secure_url:'https://invalid.test/b.jpg'}],attributes:[{name:'Material',value_name:'MDF'}]})};
+ const integration=marketplace(d,{ML_ACCESS_TOKEN:'test-only'},fake);const snap=await integration.preview('https://meli.la/abc',url);assert.equal(snap.externalId,id);assert.equal(snap.price,543.01);assert.equal(snap.rating,4.7);assert.deepEqual(snap.images,['https://http2.mlstatic.com/a.jpg']);
+ await assert.rejects(()=>marketplace(d,{},fake).preview('https://meli.la/abc',url),/configurada/);
+ const s=openCatalog(':memory:');try{
+ const opts={url:'https://meli.la/abc',confirmed:true,publish:true,category:'gabinetes'};
+ let p=s.importMarket(snap,opts);assert.equal(s.publicItems()[0].description,'');assert.deepEqual(s.publicItems()[0].images,[]);assert.equal(s.publicItems()[0].price,543.01);
+ p=s.importMarket(snap,{...opts,contentRights:true,summary:'Dica original'});assert.equal(s.list().length,1);assert.equal(s.publicItems()[0].description,'Descrição teste.');assert.equal(s.publicItems()[0].images.length,1);
+ const {publicRoute}=await import('./public.mjs');const base='https://conectaacabamentos.com.br';
+ const home=publicRoute(new URL(base),s.publicItems()).body;assert.match(home,/Gabinete teste/);assert.match(home,/rel="sponsored noopener noreferrer"/);
+ const detail=publicRoute(new URL(base+'/produto/'+p.id+'/'),s.publicItems());assert.equal(detail.noindex,false);assert.match(detail.body,/Ficha técnica/);assert.match(detail.body,/Dica original/);assert.match(detail.body,/MDF/);
+ assert.match(publicRoute(new URL(base+'/sobre/'),s.publicItems()).body,/Rafael Mazzucco/);
+ assert.match(publicRoute(new URL(base+'/sitemap.xml'),s.publicItems()).body,new RegExp(p.id));
+ s.importMarket({...snap,observedAt:'2020-01-01T00:00:00.000Z'},opts);assert.equal(s.publicItems()[0].price,null);assert.equal(s.publicItems()[0].rating,null);
+ }finally{s.db.close()}
+ }finally{fs.rmSync(d,{recursive:true,force:true})}
 });
