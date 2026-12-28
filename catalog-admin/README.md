@@ -1,4 +1,4 @@
-# Conecta Acabamentos — catálogo interno v0.2.1
+# Conecta Acabamentos — catálogo interno v0.3.0
 
 Módulo independente do site institucional que está em revisão. Não publica páginas, não altera o sitemap e não calcula o Índice Conecta. Dados privados de pesquisa e links reais não são versionados no GitHub. O arquivo de importação é entregue separadamente.
 
@@ -36,3 +36,6 @@ O botão Exportar backup gera o histórico completo em JSON para auditoria. A re
 
 ## Testes
 npm test verifica importação e deduplicação, persistência, histórico, registro de valores nulos, bloqueio de links externos, validação editorial, controle de revisão, autenticação, CSRF/origem e exportação. A interface foi construída em CSS responsivo; homologação visual em navegador e publicação real são passos separados.
+
+## v0.3.0 — evidências editoriais (homologação)
+Cria uma tabela adicional de revisões editoriais (migração aditiva e automática); não altera nem reinicializa as tabelas anteriores. Cada revisão guarda data, situação, fonte e evidência descritiva de cada uma das seis dimensões, além de declaração de vínculo e notas. O indicador 0–6 é apenas contagem de critérios documentados pelo operador: não representa nota, confiança, qualidade ou elegibilidade de publicação. Os pesos propostos são informativos; nenhum cálculo liberado. Não há validação automática da autenticidade de fonte ou do escopo de avaliação. Dados de afiliação permanecem separados. Revisões representam o que foi registrado na data, não a confirmação de atualidade; conferir antes de usar. O backup JSON schemaVersion 2 inclui editorialHistory, sem restaurador automático. Antes de implantar, exportar JSON e realizar backup consistente de SQLite em armazenamento privado.
