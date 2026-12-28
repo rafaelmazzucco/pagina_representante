@@ -1,5 +1,6 @@
 import {DatabaseSync} from 'node:sqlite';
 import {randomUUID,createHash} from 'node:crypto';
+import {imageUrl} from './market.mjs';
 import {analyzeCuration,buildQueue,validIdentity,exactMarketUrl,REVIEW_SCOPES} from './curation.mjs';
 export const CATEGORIES=['gabinetes','cubas','torneiras','espelhos','paineis','rodapes','outros'];
 export const STATUS=['pesquisa','revisao','conferido','arquivado'];
@@ -70,7 +71,7 @@ export function openCatalog(filename){
   }
   checkConfirmed(p,[...(observation?[observation]:[]),...(old?history('observations',id):[])]);
   // Preserve the separate authorization unless the product identity/content changes.
-  if(old){const previous=decode(old);if(previous.publication&&['name','category','externalId','idType'].every(k=>p[k]===previous[k])&&p.status!=='arquivado')p.publication=previous.publication;}
+  if(old){const previous=decode(old);if(previous.marketSnapshot&&p.externalId===previous.externalId&&p.idType===previous.idType)p.marketSnapshot=previous.marketSnapshot;if(previous.publication&&['name','category','externalId','idType'].every(k=>p[k]===previous[k])&&p.status!=='arquivado')p.publication=previous.publication;}
   if(!id){id=randomUUID();db.prepare('INSERT INTO products(id,created_at,updated_at,doc) VALUES(?,?,?,?)').run(id,now(),now(),JSON.stringify(p))}else db.prepare('UPDATE products SET doc=?,updated_at=?,revision=revision+1 WHERE id=?').run(JSON.stringify(p),now(),id);
   if(observation)insertHistory('observations',id,observation);
   if(affiliate)insertHistory('affiliate_terms',id,affiliate);
@@ -100,7 +101,31 @@ export function openCatalog(filename){
   db.prepare('UPDATE products SET doc=?,updated_at=?,revision=revision+1 WHERE id=?').run(JSON.stringify(p),now(),id);
   return get(id);
  })}
- function publicItems(){return list().filter(p=>isPublicProduct(p)).map(p=>({name:p.publication.name,category:p.publication.category,url:p.publication.url,width:p.publication.width})).sort((a,b)=>a.category.localeCompare(b.category)||a.name.localeCompare(b.name,'pt-BR'));}
+ function importMarket(snapshot,input){return transaction(()=>{
+  if(input.confirmed!==true)throw Error('Confirme que o anúncio corresponde ao seu link de afiliado.');
+  if(!snapshot?.active)throw Error('O anúncio não está ativo.');
+  const link=publicAffiliateUrl(input.url),category=choice(input.category,CATEGORIES,snapshot.category),matches=list().filter(p=>p.externalId===snapshot.externalId&&p.idType==='item'&&p.status!=='arquivado');
+  if(matches.length>1)throw Error('Há mais de um cadastro para este anúncio. Resolva a duplicidade primeiro.');
+  const previous=matches[0],id=previous?.id||randomUUID();
+  const contentRights=input.contentRights===true;
+  const p=previous?decode(row(id)):cleanProduct({name:snapshot.name,category,externalId:snapshot.externalId,idType:'item',status:'pesquisa'});
+  p.name=str(input.name||snapshot.name,200);if(!p.name)throw Error('Informe o nome.');
+  p.category=category;p.marketSnapshot={...snapshot,images:snapshot.images.map(imageUrl).filter(Boolean),contentRights,summary:str(input.summary,1500)};
+  if(contentRights)p.imageRights='autorizado';else p.imageRights='pendente';
+  if(input.publish===true){
+   const a=previous?.affiliateHistory?.[0],same=a?.url===link;
+   if(same&&(a.eligibility==='inelegivel'||a.effectiveFrom&&a.effectiveFrom>today()||a.effectiveUntil&&a.effectiveUntil<today()))throw Error('O link está fora das condições registradas.');
+   p.publication={name:p.name,category:p.category,url:link,width:previous?.publication?.width??null,approvedDate:today()};
+  }else if(p.publication&&(p.name!==p.publication.name||p.category!==p.publication.category||p.publication.url!==link))delete p.publication;
+  if(!previous)db.prepare('INSERT INTO products(id,created_at,updated_at,doc) VALUES(?,?,?,?)').run(id,now(),now(),JSON.stringify(p));else db.prepare('UPDATE products SET doc=?,updated_at=?,revision=revision+1 WHERE id=?').run(JSON.stringify(p),now(),id);
+  const a=previous?.affiliateHistory?.[0];
+  if(!a||a.url!==link||a.eligibility!=='confirmada')insertHistory('affiliate_terms',id,cleanAffiliate({url:link,observedAt:today(),eligibility:input.publish===true?'confirmada':'pendente',destination:'pendente',notes:'Link fornecido e associado ao anúncio pelo titular.'}));
+  return get(id);
+ })}
+ function publicItems(){return list().filter(p=>isPublicProduct(p)).map(p=>{
+  const m=p.marketSnapshot,fresh=m&&Date.now()-Date.parse(m.observedAt)<=86400000&&Date.now()>=Date.parse(m.observedAt),reviewFresh=m&&Date.now()-Date.parse(m.observedAt)<=7*86400000&&Date.now()>=Date.parse(m.observedAt);
+  return {id:p.id,name:p.publication.name,category:p.publication.category,url:p.publication.url,width:p.publication.width,images:m?.contentRights&&p.imageRights==='autorizado'?m.images:[],description:m?.contentRights?m.description:'',attributes:m?.attributes||{},summary:m?.summary||'',price:fresh?m.price:null,rating:reviewFresh?m.rating:null,reviewCount:reviewFresh?m.reviewCount:null,observedAt:m?.observedAt||null};
+ }).sort((a,b)=>a.category.localeCompare(b.category)||a.name.localeCompare(b.name,'pt-BR'));}
  function importPilot(input){if(!input||!Array.isArray(input.observacoes)||input.observacoes.length>1000||!input.observacoes.length)throw Error('Selecione um JSON de pesquisa Conecta com observacoes.');return transaction(()=>{
   let added=0,skipped=0,extra=0;
   for(const o of input.observacoes){if(o.marketplace!=='mercado_livre')throw Error('Apenas Mercado Livre nesta etapa.');const key=str(o.observacao_id,160);if(!key)throw Error('Observação sem identificador.');let existing=db.prepare('SELECT id FROM products WHERE import_key=?').get(key),id=existing?.id;
@@ -160,5 +185,5 @@ export function openCatalog(filename){
   for(const id of new Set(pending.map(x=>x.id)))db.prepare('UPDATE products SET revision=revision+1,updated_at=? WHERE id=?').run(now(),id);
   return {added:pending.length,duplicates:preview.duplicates,products:new Set(pending.map(x=>x.id)).size};
  })}
- return {db,get,list,save,publish,publicItems,importPilot,previewResearch:input=>previewResearch(input).preview,importResearch,queue:()=>buildQueue(list()),curation:id=>{const p=get(id);return p?analyzeCuration(p):null},exportData:()=>({schemaVersion:3,exportedAt:now(),products:list()})}
+ return {db,get,list,save,publish,importMarket,publicItems,importPilot,previewResearch:input=>previewResearch(input).preview,importResearch,queue:()=>buildQueue(list()),curation:id=>{const p=get(id);return p?analyzeCuration(p):null},exportData:()=>({schemaVersion:3,exportedAt:now(),products:list()})}
 }
