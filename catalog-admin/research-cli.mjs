@@ -7,7 +7,7 @@ const [command,file]=process.argv.slice(2),storage=process.env.CATALOG_STORAGE;
 if(!storage||!path.isAbsolute(storage))throw Error('Defina CATALOG_STORAGE absoluto para a base privada.');
 const dbFile=path.join(storage,'catalog.sqlite');
 if(!fs.existsSync(dbFile))throw Error('Catálogo inexistente; não será criada base vazia.');
-await backupBeforeMigration(dbFile);const catalog=openCatalog(dbFile);
+backupBeforeMigration(dbFile);const catalog=openCatalog(dbFile);
 try{
  if(command==='queue'){
   if(!file)throw Error('Informe o caminho de saída do JSON.');
