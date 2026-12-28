@@ -20,7 +20,7 @@ test('importação atômica, idempotência, separação de registros, histórico
  assert.throws(()=>s.importPilot({observacoes:[{...fixture.observacoes[0],observacao_id:'TEST-2'},{marketplace:'outro'}]}),/Apenas Mercado/);assert.equal(s.list().length,1);
  s.db.close();s=openCatalog(dbPath);assert.equal(s.list()[0].affiliateHistory.length,2);assert.equal(s.exportData().products.length,1);
  }finally{s.db.close();fs.rmSync(d,{recursive:true,force:true})}});
-test('API privada, CSRF, importação, alteração e exportação; site público ausente',async()=>{const d=temp(),pw='test-only-password-123456',port=32191;const proc=spawn(process.execPath,['index.js'],{cwd:path.dirname(new URL(import.meta.url).pathname),env:{...process.env,PORT:String(port),HOST:'127.0.0.1',CATALOG_STORAGE:d,ADMIN_PASSWORD:pw,NODE_ENV:'test'},stdio:['ignore','pipe','pipe']});let log='';proc.stderr.on('data',x=>log+=x);
+test('API privada, CSRF, importação, alteração e exportação; site público ausente',async()=>{const d=temp(),pw='test-only-password-123456',port=32191;const proc=spawn(process.execPath,['-e',"require('./index.js')"],{cwd:path.dirname(new URL(import.meta.url).pathname),env:{...process.env,PORT:String(port),HOST:'127.0.0.1',CATALOG_STORAGE:d,ADMIN_PASSWORD:pw,NODE_ENV:'test'},stdio:['ignore','pipe','pipe']});let log='';proc.stderr.on('data',x=>log+=x);
  try{await Promise.race([once(proc.stdout,'data'),once(proc,'exit').then(()=>{throw Error(log)}),new Promise((_,reject)=>setTimeout(()=>reject(Error('timeout')),5000))]);
  const base='http://127.0.0.1:'+port,auth={'Authorization':'Basic '+Buffer.from('admin:'+pw).toString('base64')};
  const landing=await fetch(base+'/');assert.equal(landing.status,200);assert.equal(landing.headers.get('x-robots-tag'),'noindex, nofollow');assert.match(await landing.text(),/Acessar painel privado/);assert.equal((await fetch(base+'/health')).status,200);assert.equal((await fetch(base+'/qualquer-rota')).status,404);assert.equal((await fetch(base+'/admin/api/products')).status,401);assert.equal((await fetch(base+'/admin/api/research/queue')).status,401);assert.equal((await fetch(base+'/admin/api/research/export')).status,401);
@@ -77,3 +77,17 @@ test('lote rejeita identidade ambígua, tipo trocado, data futura e fonte sem do
  assert.equal(exactMarketUrl('https://www.mercadolivre.com.br/foo/p/MLB123456789',marketId,'catalog_product_page'),false);assert.equal(exactMarketUrl('https://produto.mercadolivre.com.br/MLB-12345678-foo-_JM',marketId,'item'),true);assert.equal(exactMarketUrl('https://www.mercadolivre.com.br/foo/up/MLBU123','MLBU123','user_product_page'),true);
  }finally{s.db.close();fs.rmSync(d,{recursive:true,force:true})}});
 test('backup online SQLite inclui transações WAL e é restaurável em cópia isolada',async()=>{const d=temp(),filename=path.join(d,'catalog.sqlite');const s=openCatalog(filename);try{s.importPilot(researchFixture);s.db.exec('PRAGMA user_version=3');const before=s.list(),backup=await backupBeforeMigration(filename,4);assert.ok(backup);assert.equal(fs.statSync(backup).mode&0o777,0o600);const copy=openCatalog(backup);try{assert.deepEqual(copy.list(),before)}finally{copy.db.close()}s.db.exec('PRAGMA user_version=4');assert.equal(await backupBeforeMigration(filename,4),null)}finally{s.db.close();fs.rmSync(d,{recursive:true,force:true})}});
+
+test('LiteSpeed require() em produção migra base existente após backup síncrono',async()=>{
+ const d=temp(),filename=path.join(d,'catalog.sqlite'),pw='test-only-password-123456',port=32192;
+ const existing=openCatalog(filename);existing.importPilot(researchFixture);existing.db.exec('DROP TABLE research_evidence; PRAGMA user_version=3');existing.db.close();
+ const proc=spawn(process.execPath,['-e',"require('./index.js')"],{cwd:path.dirname(new URL(import.meta.url).pathname),env:{...process.env,PORT:String(port),HOST:'127.0.0.1',CATALOG_STORAGE:d,ADMIN_PASSWORD:pw,ADMIN_ORIGIN:'https://example.com',NODE_ENV:'production'},stdio:['ignore','pipe','pipe']});let log='';proc.stderr.on('data',x=>log+=x);
+ try{
+  await Promise.race([once(proc.stdout,'data'),once(proc,'exit').then(()=>{throw Error(log)}),new Promise((_,reject)=>setTimeout(()=>reject(Error('timeout')),5000))]);
+  const base='http://127.0.0.1:'+port,headers={Authorization:'Basic '+Buffer.from('admin:'+pw).toString('base64')};
+  assert.deepEqual(await (await fetch(base+'/health')).json(),{status:'ok',version:'0.4.1'});
+  const data=await (await fetch(base+'/admin/api/products',{headers})).json();
+  assert.equal(data.products.length,1);assert.equal(data.products[0].observations.length,2);assert.equal(data.products[0].affiliateHistory.length,1);
+  const backups=fs.readdirSync(path.join(d,'backups'));assert.equal(backups.length,1);
+ }finally{if(proc.exitCode===null){proc.kill();await once(proc,'exit')}fs.rmSync(d,{recursive:true,force:true})}
+});

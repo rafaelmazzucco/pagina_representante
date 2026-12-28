@@ -10,7 +10,7 @@ const user=process.env.ADMIN_USER||'admin',password=process.env.ADMIN_PASSWORD||
 if(password.length<16)throw Error('Defina ADMIN_PASSWORD com pelo menos 16 caracteres.');
 if(production&&(!process.env.CATALOG_STORAGE||!path.isAbsolute(process.env.CATALOG_STORAGE)||!/^https:\/\/[^/]+$/.test(origin)))throw Error('Produção exige CATALOG_STORAGE absoluto e ADMIN_ORIGIN HTTPS sem barra final.');
 const dir=path.resolve(process.env.CATALOG_STORAGE||path.join(root,'storage'));if(production&&(dir===root||dir.startsWith(root+path.sep)))throw Error('CATALOG_STORAGE deve ficar fora da pasta de deploy.');
-fs.mkdirSync(dir,{recursive:true,mode:0o700});const dbFile=path.join(dir,'catalog.sqlite');await backupBeforeMigration(dbFile);const catalog=openCatalog(dbFile);
+fs.mkdirSync(dir,{recursive:true,mode:0o700});const dbFile=path.join(dir,'catalog.sqlite');backupBeforeMigration(dbFile);const catalog=openCatalog(dbFile);
 const token=crypto.randomBytes(32).toString('hex'),digest=x=>crypto.createHash('sha256').update(String(x)).digest(),equal=(a,b)=>crypto.timingSafeEqual(digest(a),digest(b));
 const attempts=new Map();
 function send(res,code,body,type='application/json; charset=utf-8',extra={}){res.writeHead(code,{'Content-Type':type,'Cache-Control':'no-store','X-Robots-Tag':'noindex, nofollow','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",...(production?{'Strict-Transport-Security':'max-age=31536000'}:{}),...extra});res.end(body)}
@@ -19,7 +19,7 @@ function auth(req,res){const key=req.socket.remoteAddress||'unknown';const t=Dat
 async function body(req){if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||''))throw Object.assign(Error('Formato JSON necessário.'),{status:415});let chunks=[],n=0;for await(const chunk of req){n+=chunk.length;if(n>2_000_000)throw Object.assign(Error('Arquivo muito grande.'),{status:413});chunks.push(chunk)}return JSON.parse(Buffer.concat(chunks).toString('utf8'))}
 const files={'/admin/':['index.html','text/html; charset=utf-8'],'/admin/app.js':['app.js','text/javascript; charset=utf-8'],'/admin/style.css':['style.css','text/css; charset=utf-8'],'/admin/research.js':['research.js','text/javascript; charset=utf-8']};
 const server=http.createServer(async(req,res)=>{try{
- const u=new URL(req.url,'http://localhost'),p=u.pathname;if(p==='/health'&&['GET','HEAD'].includes(req.method))return json(res,200,{status:'ok',version:'0.4.0'});
+ const u=new URL(req.url,'http://localhost'),p=u.pathname;if(p==='/health'&&['GET','HEAD'].includes(req.method))return json(res,200,{status:'ok',version:'0.4.1'});
  if(p==='/'&&['GET','HEAD'].includes(req.method))return send(res,200,'<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="robots" content="noindex,nofollow"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Conecta Acabamentos — acesso restrito</title><h1>Conecta Acabamentos</h1><p>Ambiente interno de homologação. Nenhum produto publicado.</p><p><a href="/admin/">Acessar painel privado</a></p></html>','text/html; charset=utf-8');
  if(p!=='/admin'&&!p.startsWith('/admin/'))return json(res,404,{error:'Ambiente interno, sem site público nesta versão.'});
  if(!auth(req,res))return;

@@ -1,4 +1,4 @@
-# Conecta Acabamentos — catálogo interno v0.4.0
+# Conecta Acabamentos — catálogo interno v0.4.1
 
 Módulo independente do site institucional que está em revisão. Não publica páginas, não altera o sitemap e não calcula o Índice Conecta. Dados privados de pesquisa e links reais não são versionados no GitHub. O arquivo de importação é entregue separadamente.
 
@@ -48,7 +48,7 @@ Cria uma tabela adicional de revisões editoriais (migração aditiva e automát
 - `Importar lote de evidências` aceita `conecta-pesquisa-v1`, apresenta prévia sem escrita, indica erros e duplicatas e exige confirmação. Cada alteração é atômica, conferida pelo ID + tipo exato de página; se houver duplicatas de cadastro, use `productId`. O token protege contra alterações entre prévia e confirmação. Não muda notas, ficha já conferida, condições de afiliação, status do produto ou conteúdo público. Um resultado indexado nunca vira uma oferta atual. As fichas são candidatas até revisão humana.
 - O módulo de revisão apresenta sugestões para campos vazios, com status `em_analise`. Se houver mais de uma ficha candidata para o mesmo critério, revise as alternativas separadamente em vez de promover uma automaticamente. Não copia avaliações de uma página para outra nem presume correspondência de modelos, e não recupera automaticamente imagens ou opiniões de compradores.
 - As consultas de mercado recebidas em lote devem distinguir `indice_web` de `anuncio_verificado` (consulta direta com confirmação explícita da identidade). A validação estrutural da URL/ID não prova que o conteúdo fornecido é verdadeiro. Registre data, fonte, escopo, vendedor, preço, disponibilidade apenas se observados. A condição `documentado` só é atribuída por revisão humana. A data de consulta é a data da observação, nunca a data de publicação ou da indexação se desconhecida.
-- O backup JSON sobe para schemaVersion 3, incluindo `researchEvidence`. Antes da migração, o servidor cria automaticamente um backup SQLite consistente via API oficial `node:sqlite` na pasta privada `CATALOG_STORAGE/backups/`, valida `PRAGMA quick_check` e só então migra. A operação requer permissão de escrita e espaço livre; falha de backup impede a inicialização para não avançar a migração. O arquivo preserva a base anterior e deve permanecer privado. Nenhuma restauração automática em produção é executada.
+- O backup JSON sobe para schemaVersion 3, incluindo `researchEvidence`. Antes da migração, o servidor cria automaticamente um backup SQLite consistente via `VACUUM INTO` síncrono do SQLite na pasta privada `CATALOG_STORAGE/backups/`, valida `PRAGMA quick_check` e só então migra. A operação requer permissão de escrita e espaço livre; falha de backup impede a inicialização para não avançar a migração. O arquivo preserva a base anterior e deve permanecer privado. Nenhuma restauração automática em produção é executada.
 
 ### Formato de lote
 
@@ -69,3 +69,7 @@ CONFIRM_RESEARCH_IMPORT=yes npm run research -- import /caminho/privado/lote.jso
 ```
 
 A integração oficial com o Mercado Livre **não está ativa**. A documentação oficial informa que as APIs de gestão de afiliados não estão disponíveis e que o uso de API de vendedores exige aplicação aprovada e autorização: https://developers.mercadolivre.com.br/pt_br/publicacao-de-produtos/crie-uma-aplicacao-no-mercado-livre . O endpoint de opiniões usa token OAuth e ID de item ativo; não equivale a uma autorização geral para coleta em massa ou para recomendar produtos de terceiros: https://developers.mercadolivre.com.br/pt_br/opinioes-sobre-um-produto . Não usar credenciais de outra operação comercial, geração automática de links, scraping não autorizado ou contagens de avaliações fora de escopo. A automação atual processa os dados coletados por fontes permitidas; não simula uma integração inexistente.
+
+## v0.4.1 — compatibilidade LiteSpeed/Hostinger
+
+O carregador `require()` do LiteSpeed não aceita ESM com `await` no nível superior. O backup pré-migração agora usa `VACUUM INTO` síncrono e consistente, inclusive para dados confirmados em WAL, com verificação de integridade antes de iniciar o servidor. Nenhuma alteração de esquema ou configuração adicional.
