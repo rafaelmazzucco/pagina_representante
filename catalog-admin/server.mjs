@@ -22,7 +22,7 @@ function auth(req,res){const key=req.socket.remoteAddress||'unknown';const t=Dat
 async function body(req){if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||''))throw Object.assign(Error('Formato JSON necessário.'),{status:415});let chunks=[],n=0;for await(const chunk of req){n+=chunk.length;if(n>2_000_000)throw Object.assign(Error('Arquivo muito grande.'),{status:413});chunks.push(chunk)}return JSON.parse(Buffer.concat(chunks).toString('utf8'))}
 const files={'/admin/':['index.html','text/html; charset=utf-8'],'/admin/app.js':['app.js','text/javascript; charset=utf-8'],'/admin/style.css':['style.css','text/css; charset=utf-8'],'/admin/research.js':['research.js','text/javascript; charset=utf-8'],'/admin/indice.js':['indice.js','text/javascript; charset=utf-8'],'/admin/publish.js':['publish.js','text/javascript; charset=utf-8'],'/admin/market.js':['market.js','text/javascript; charset=utf-8']};
 const server=http.createServer(async(req,res)=>{try{
- const u=new URL(req.url,'http://localhost'),p=u.pathname;if(p==='/health'&&['GET','HEAD'].includes(req.method))return json(res,200,{status:'ok',version:'0.7.0'});
+ const u=new URL(req.url,'http://localhost'),p=u.pathname;if(p==='/health'&&['GET','HEAD'].includes(req.method))return json(res,200,{status:'ok',version:'0.7.1'});
  if(p!=='/admin'&&!p.startsWith('/admin/')){
   if(!['GET','HEAD'].includes(req.method))return json(res,405,{error:'Método não permitido.'});
   const page=publicRoute(u,p.startsWith('/assets/')?[]:catalog.publicItems());
@@ -36,6 +36,12 @@ const server=http.createServer(async(req,res)=>{try{
  if(!auth(req,res))return;
  if(p==='/admin'&&req.method==='GET')return send(res,302,'','text/plain',{Location:'/admin/'});
  if(files[p]&&req.method==='GET'){const [f,t]=files[p];return send(res,200,fs.readFileSync(path.join(root,'web',f)),t)}
+ if(p==='/admin/api/market/status'&&req.method==='GET')return json(res,200,market.status());
+ if(p==='/admin/api/market/oauth/callback'&&req.method==='GET'){
+  // Never reflect the code, state, or API response in a browser URL or log.
+  let status='error';try{status=await market.oauthFinish(u.searchParams)?'connected':'denied'}catch(e){status=e.status===403?'permissions':'error'}
+  return send(res,303,'','text/plain',{Location:'/admin/?market='+status});
+ }
  if(p==='/admin/api/products'&&req.method==='GET')return json(res,200,{products:catalog.list().map(p=>({...p,publiclyVisible:isPublicProduct(p)})),csrf:token});
  if(p==='/admin/api/indice'&&req.method==='GET')return json(res,200,calibrationOverview(catalog.list()));
  if(p==='/admin/api/indice/export'&&req.method==='GET')return send(res,200,JSON.stringify(calibrationOverview(catalog.list()),null,2),'application/json; charset=utf-8',{'Content-Disposition':'attachment; filename="conecta-indice-calibracao.json"'});
@@ -48,6 +54,7 @@ const server=http.createServer(async(req,res)=>{try{
   if(!equal(req.headers['x-csrf-token']||'',token))return json(res,403,{error:'Sessão inválida. Recarregue.'});
   if(req.headers.origin&&req.headers.origin!==(origin||'http://'+req.headers.host))return json(res,403,{error:'Origem não autorizada.'});
   const payload=await body(req);
+  if(p==='/admin/api/market/oauth/start')return json(res,200,{authorizationUrl:market.oauthStart()});
   if(p==='/admin/api/market/preview'){
    const link=publicAffiliateUrl(payload.url),snapshot=await market.preview(link,payload.direct||'');
    for(const [k,v] of previews)if(v.expiry<Date.now())previews.delete(k);
