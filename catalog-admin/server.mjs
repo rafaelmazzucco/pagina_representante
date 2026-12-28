@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {fileURLToPath} from 'node:url';
-import {openCatalog,isPublicProduct} from './store.mjs';
+import {marketplace} from './market.mjs';
+import {openCatalog,isPublicProduct,publicAffiliateUrl} from './store.mjs';
 import {publicRoute} from './public.mjs';
 import {backupBeforeMigration} from './backup.mjs';
 import {calibrationOverview,productCalibration} from './indice.mjs';
@@ -14,14 +15,14 @@ if(production&&(!process.env.CATALOG_STORAGE||!path.isAbsolute(process.env.CATAL
 const dir=path.resolve(process.env.CATALOG_STORAGE||path.join(root,'storage'));if(production&&(dir===root||dir.startsWith(root+path.sep)))throw Error('CATALOG_STORAGE deve ficar fora da pasta de deploy.');
 fs.mkdirSync(dir,{recursive:true,mode:0o700});const dbFile=path.join(dir,'catalog.sqlite');backupBeforeMigration(dbFile);const catalog=openCatalog(dbFile);
 const token=crypto.randomBytes(32).toString('hex'),digest=x=>crypto.createHash('sha256').update(String(x)).digest(),equal=(a,b)=>crypto.timingSafeEqual(digest(a),digest(b));
-const attempts=new Map();
-function send(res,code,body,type='application/json; charset=utf-8',extra={}){res.writeHead(code,{'Content-Type':type,'Cache-Control':'no-store','X-Robots-Tag':'noindex, nofollow','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",...(production?{'Strict-Transport-Security':'max-age=31536000'}:{}),...extra});res.end(body)}
+const attempts=new Map(),market=marketplace(dir),previews=new Map();
+function send(res,code,body,type='application/json; charset=utf-8',extra={}){res.writeHead(code,{'Content-Type':type,'Cache-Control':'no-store','X-Robots-Tag':'noindex, nofollow','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://*.mlstatic.com; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",...(production?{'Strict-Transport-Security':'max-age=31536000'}:{}),...extra});res.end(body)}
 const json=(res,code,body)=>send(res,code,JSON.stringify(body));
 function auth(req,res){const key=req.socket.remoteAddress||'unknown';const t=Date.now();for(const [k,v] of attempts){if(t-v.start>60000)attempts.delete(k)}const a=attempts.get(key)||{start:t,count:0};if(a.count>=12){json(res,429,{error:'Muitas tentativas. Aguarde um minuto.'});return false}const h=req.headers.authorization||'';let ok=false;try{ok=h.startsWith('Basic ')&&equal(Buffer.from(h.slice(6),'base64').toString('utf8'),user+':'+password)}catch{}if(!ok){a.count++;attempts.set(key,a);send(res,401,'Autenticação necessária.','text/plain; charset=utf-8',{'WWW-Authenticate':'Basic realm="Conecta Catalogo", charset="UTF-8"'});return false}attempts.delete(key);return true}
 async function body(req){if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||''))throw Object.assign(Error('Formato JSON necessário.'),{status:415});let chunks=[],n=0;for await(const chunk of req){n+=chunk.length;if(n>2_000_000)throw Object.assign(Error('Arquivo muito grande.'),{status:413});chunks.push(chunk)}return JSON.parse(Buffer.concat(chunks).toString('utf8'))}
-const files={'/admin/':['index.html','text/html; charset=utf-8'],'/admin/app.js':['app.js','text/javascript; charset=utf-8'],'/admin/style.css':['style.css','text/css; charset=utf-8'],'/admin/research.js':['research.js','text/javascript; charset=utf-8'],'/admin/indice.js':['indice.js','text/javascript; charset=utf-8'],'/admin/publish.js':['publish.js','text/javascript; charset=utf-8']};
+const files={'/admin/':['index.html','text/html; charset=utf-8'],'/admin/app.js':['app.js','text/javascript; charset=utf-8'],'/admin/style.css':['style.css','text/css; charset=utf-8'],'/admin/research.js':['research.js','text/javascript; charset=utf-8'],'/admin/indice.js':['indice.js','text/javascript; charset=utf-8'],'/admin/publish.js':['publish.js','text/javascript; charset=utf-8'],'/admin/market.js':['market.js','text/javascript; charset=utf-8']};
 const server=http.createServer(async(req,res)=>{try{
- const u=new URL(req.url,'http://localhost'),p=u.pathname;if(p==='/health'&&['GET','HEAD'].includes(req.method))return json(res,200,{status:'ok',version:'0.6.0'});
+ const u=new URL(req.url,'http://localhost'),p=u.pathname;if(p==='/health'&&['GET','HEAD'].includes(req.method))return json(res,200,{status:'ok',version:'0.7.0'});
  if(p!=='/admin'&&!p.startsWith('/admin/')){
   if(!['GET','HEAD'].includes(req.method))return json(res,405,{error:'Método não permitido.'});
   const page=publicRoute(u,p.startsWith('/assets/')?[]:catalog.publicItems());
@@ -47,6 +48,19 @@ const server=http.createServer(async(req,res)=>{try{
   if(!equal(req.headers['x-csrf-token']||'',token))return json(res,403,{error:'Sessão inválida. Recarregue.'});
   if(req.headers.origin&&req.headers.origin!==(origin||'http://'+req.headers.host))return json(res,403,{error:'Origem não autorizada.'});
   const payload=await body(req);
+  if(p==='/admin/api/market/preview'){
+   const link=publicAffiliateUrl(payload.url),snapshot=await market.preview(link,payload.direct||'');
+   for(const [k,v] of previews)if(v.expiry<Date.now())previews.delete(k);
+   if(previews.size>=30)previews.delete(previews.keys().next().value);
+   const key=crypto.randomUUID();previews.set(key,{link,snapshot,expiry:Date.now()+900000});
+   return json(res,200,{snapshot,key});
+  }
+  if(p==='/admin/api/market/import'){
+   const preview=previews.get(payload.key);
+   if(!preview||preview.expiry<Date.now())return json(res,409,{error:'Prévia vencida. Consulte o produto novamente.'});
+   const product=catalog.importMarket(preview.snapshot,{...payload,url:preview.link});previews.delete(payload.key);
+   return json(res,201,{product});
+  }
   if(p==='/admin/api/products')return json(res,201,{product:catalog.save(payload)});
   if(p==='/admin/api/research/preview')return json(res,200,catalog.previewResearch(payload));
   if(p==='/admin/api/research/import')return json(res,200,catalog.importResearch(payload.batch,payload.token));
