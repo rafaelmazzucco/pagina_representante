@@ -94,3 +94,16 @@ Referências oficiais verificadas na etapa anterior:
 - https://developers.google.com/search/docs/essentials/spam-policies — evitar afiliação de pouco valor original; navegação/comparações úteis.
 - https://developers.google.com/search/docs/crawling-indexing/qualify-outbound-links?hl=pt-BR — identificar links pagos com sponsored.
 - https://support.google.com/adsense/answer/7299563?hl=pt-BR — conteúdo original e navegação clara antes do pedido de aprovação.
+
+## v0.7.0 — vitrine mobile-first e importação pelo link
+
+- Home com busca, categorias, banner compacto e cards de produtos publicados; detalhes e fotos do próprio anúncio quando disponíveis e autorizados. Guias separados da vitrine.
+- Página Sobre com a formação e a atuação profissional de Rafael Mazzucco, incluindo declaração dos vínculos com Mazzu, Liga Acabamentos e Villacubas.
+- **Importar do Mercado Livre** em /admin/: cole o link de afiliado; se o encurtador levar a um perfil intermediário ou produto de catálogo sem item específico, cole também o link direto do anúncio. A consulta usa apenas a API oficial de leitura. Não acessa conta comercial Mazzu nem extrai dados de páginas por scraping.
+- Revise a prévia, confirme a correspondência do link e a autorização de reutilização de fotos/descrição; salve como rascunho ou publique. O link de afiliação original permanece separado da URL do anúncio. O cadastro anterior permanece, inclusive suas observações e evidências. Uma nova importação do mesmo item evita duplicidade.
+- Avaliações de compradores são identificadas como provenientes do Mercado Livre, nunca como uma nota do Conecta. Preço observado expira para exibição após 24 horas e avaliação após 7 dias. Nesta versão, nova consulta pelo admin atualiza os dados; ainda não há rotina periódica.
+- A importação não pressupõe autorização de uso público de fotos/descrição. Se não confirmada, os textos e imagens ficam restritos ao cadastro.
+- Para habilitar a integração, crie/autorize uma aplicação própria para o Conecta no portal de desenvolvedores. O titular deve assegurar que as permissões permitem a consulta de anúncios de terceiros e uso pretendido. **Não utilize token da Mazzu nem envie segredo no chat ou GitHub**.
+- Variáveis de ambiente: `ML_ACCESS_TOKEN` (token de teste temporário); para renovação, `ML_CLIENT_ID`, `ML_CLIENT_SECRET` e `ML_REFRESH_TOKEN` (refresh token inicial obtido com autorização OAuth). A API renova o token e armazena o par rotacionado em `CATALOG_STORAGE/market-token.json` com permissão 0600. Não incluir esse arquivo em backup exportável ou Git. O processo de autorização inicial ainda não está implementado no painel. Para implantação concorrente em múltiplos processos, validar a coordenação da renovação dos tokens antes de ativar.
+- Sem credenciais, a vitrine e os cadastros existentes continuam funcionando; o importador apresenta erro explícito. O endpoint não promete disponibilidade de atributos, fotos, reviews ou descrição em anúncios cujo acesso não seja autorizado.
+- Ver documentação oficial: https://developers.mercadolivre.com.br/pt_br/publicacao-de-produtos ; https://developers.mercadolivre.com.br/pt_br/api-docs-pt-br/descricao-de-produtos ; https://developers.mercadolivre.com.br/pt_br/autenticacao-e-autorizacao ; https://developers.mercadolivre.com.br/pt_br/opinioes-sobre-um-produto .
