@@ -28,7 +28,11 @@ test('API privada, CSRF, importação, alteração, exportação e vitrine públ
  assert.equal((await fetch(notification)).status,200);
  assert.equal((await fetch(notification,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({topic:'orders',resource:'/orders/example'})})).status,200);
  assert.equal((await fetch(notification,{method:'PUT'})).status,405);
- const landing=await fetch(base+'/');assert.equal(landing.status,200);assert.equal(landing.headers.get('x-robots-tag'),'index, follow');assert.match(await landing.text(),/Encontre seus acabamentos/);assert.equal((await fetch(base+'/health')).status,200);assert.equal((await fetch(base+'/qualquer-rota')).status,404);assert.equal((await fetch(base+'/admin/api/products')).status,401);assert.equal((await fetch(base+'/admin/api/research/queue')).status,401);assert.equal((await fetch(base+'/admin/api/research/export')).status,401);assert.equal((await fetch(base+'/admin/api/indice')).status,401);assert.equal((await fetch(base+'/admin/api/indice/export')).status,401);assert.equal((await fetch(base+'/admin/indice.js')).status,401);
+ const landing=await fetch(base+'/');assert.equal(landing.status,200);
+ assert.match(landing.headers.get('content-security-policy'),/googletagmanager/);
+ const analytics=await fetch(base+'/assets/analytics.js');assert.equal(analytics.status,200);assert.match(await analytics.text(),/affiliate_click/);
+ const adminPage=await fetch(base+'/admin/',{headers:auth});assert.doesNotMatch(adminPage.headers.get('content-security-policy'),/googletagmanager/);assert.doesNotMatch(await adminPage.text(),/analytics.js|G-TT935L9RQP/);
+assert.equal(landing.headers.get('x-robots-tag'),'index, follow');assert.match(await landing.text(),/Encontre seus acabamentos/);assert.equal((await fetch(base+'/health')).status,200);assert.equal((await fetch(base+'/qualquer-rota')).status,404);assert.equal((await fetch(base+'/admin/api/products')).status,401);assert.equal((await fetch(base+'/admin/api/research/queue')).status,401);assert.equal((await fetch(base+'/admin/api/research/export')).status,401);assert.equal((await fetch(base+'/admin/api/indice')).status,401);assert.equal((await fetch(base+'/admin/api/indice/export')).status,401);assert.equal((await fetch(base+'/admin/indice.js')).status,401);
  assert.equal((await fetch(base+'/admin/',{headers:auth})).status,200);
  let r=await fetch(base+'/admin/api/products',{headers:auth}),a=await r.json();assert.equal(a.products.length,0);assert.equal(r.headers.get('x-robots-tag'),'noindex, nofollow');
  const write=(url,data,headers={})=>fetch(base+'/admin/api/'+url,{method:'POST',headers:{...auth,'Content-Type':'application/json',...headers},body:JSON.stringify(data)});
@@ -111,7 +115,7 @@ test('LiteSpeed require() em produção migra base existente após backup síncr
  try{
   await Promise.race([once(proc.stdout,'data'),once(proc,'exit').then(()=>{throw Error(log)}),new Promise((_,reject)=>setTimeout(()=>reject(Error('timeout')),5000))]);
   const base='http://127.0.0.1:'+port,headers={Authorization:'Basic '+Buffer.from('admin:'+pw).toString('base64')};
-  assert.deepEqual(await (await fetch(base+'/health')).json(),{status:'ok',version:'0.7.3'});
+  assert.deepEqual(await (await fetch(base+'/health')).json(),{status:'ok',version:'0.7.4'});
   const data=await (await fetch(base+'/admin/api/products',{headers})).json();
   assert.equal(data.products.length,1);assert.equal(data.products[0].observations.length,2);assert.equal(data.products[0].affiliateHistory.length,1);
   const backups=fs.readdirSync(path.join(d,'backups'));assert.equal(backups.length,1);
@@ -242,4 +246,31 @@ test('Verificação AdSense e Search Console: opt-in por variável, ads.txt e se
  assert.doesNotMatch(page(),/googlesyndication|adsbygoogle/);
  process.env.GOOGLE_ADSENSE_PUBLISHER_ID='invalid"><script>';process.env.GOOGLE_SITE_VERIFICATION='bad"><script>';assert.equal(ads().status,404);assert.doesNotMatch(page(),/google-adsense-account|google-site-verification/);
  }finally{for(const k of names){if(before[k]===undefined)delete process.env[k];else process.env[k]=before[k]}}
+});
+
+test('Analytics: consentimento antes de qualquer tag, page_view e clique afiliado sem URL completa',async()=>{
+ const vm=await import('node:vm');const {publicRoute}=await import('./public.mjs');
+ const base='https://conectaacabamentos.com.br',product={id:'12345678-1234-1234-1234-123456789012',name:'Gabinete teste',category:'gabinetes',url:'https://meli.la/teste',images:[],attributes:{},price:null,rating:null,reviewCount:null};
+ const html=publicRoute(new URL(base+'/'),[product]).body;assert.match(html,/data-measurement="G-TT935L9RQP"/);assert.match(html,/data-affiliate-product="12345678/);assert.match(html,/data-analytics-choice="denied"/);assert.doesNotMatch(html,/src="https:\/\/www.googletagmanager.com/);
+ const script=publicRoute(new URL(base+'/assets/analytics.js'),[]).body.toString();
+ function env(initial=null){
+  let stored=initial,reloaded=0;const scripts=[],handlers={},createdCookies=[];
+  const button=v=>({dataset:{analyticsChoice:v},addEventListener(n,fn){this.clicked=fn},focus(){}});
+  const reject=button('denied'),accept=button('granted'),panel={hidden:true,querySelectorAll(){return [reject,accept]},querySelector(){return reject}};
+  const settings=button('settings');settings.hidden=true;
+  const link={dataset:{affiliateProduct:product.id,productName:product.name,productCategory:product.category},href:product.url};
+  const document={currentScript:{dataset:{measurement:'G-TT935L9RQP'}},title:'Produtos | Conecta Acabamentos',referrer:'https://example.com/a?private=yes',getElementById(id){return id==='analytics-consent'?panel:settings},querySelector(){return link},head:{appendChild(s){scripts.push(s)}},createElement(tag){return {tag}},addEventListener(name,fn){handlers[name]=fn}};
+  Object.defineProperty(document,'cookie',{get(){return '_ga=abc; _ga_TT935L9RQP=def; other=keep'},set(v){createdCookies.push(v)}});
+  const ctx={document,window:{},URL,URLSearchParams,encodeURIComponent,location:{origin:base,hostname:'conectaacabamentos.com.br',pathname:'/ofertas/',search:'?q=private-search',hash:'#private',reload(){reloaded++}},localStorage:{getItem(){return stored},setItem(k,v){stored=v}}};
+  vm.runInNewContext(script,ctx);
+  const events=()=>Array.from(ctx.window.dataLayer||[]).map(x=>Array.from(x));
+  return {ctx,panel,settings,accept,reject,scripts,createdCookies,events,click(){handlers.click({type:'click',target:{closest(){return link}},defaultPrevented:false})},stored:()=>stored,reloads:()=>reloaded};
+ }
+ const a=env();assert.equal(a.panel.hidden,false);assert.equal(a.scripts.length,0);a.click();assert.equal(a.events().length,0);
+ a.reject.clicked();assert.equal(a.stored(),'denied');assert.equal(a.scripts.length,0);assert.equal(a.panel.hidden,true);a.click();assert.equal(a.events().length,0);
+ a.settings.clicked();assert.equal(a.panel.hidden,false);a.accept.clicked();assert.equal(a.scripts.length,1);assert.equal(a.stored(),'granted');assert.match(a.scripts[0].src,/G-TT935L9RQP/);
+ a.click();const events=a.events();assert.ok(events.some(x=>x[0]==='event'&&x[1]==='page_view'));const click=events.find(x=>x[0]==='event'&&x[1]==='affiliate_click');assert.equal(click[2].product_id,product.id);assert.equal(click[2].page_location,base+'/ofertas/');
+ assert.doesNotMatch(JSON.stringify(events),/private-search|private=yes|meli\.la\/teste/);
+ a.settings.clicked();a.reject.clicked();assert.equal(a.reloads(),1);assert.equal(a.ctx.window['ga-disable-G-TT935L9RQP'],true);assert.ok(a.createdCookies.length>0);a.click();assert.equal(a.events().filter(x=>x[0]==='event'&&x[1]==='affiliate_click').length,1);
+ assert.equal(env('denied').scripts.length,0);assert.equal(env('granted').scripts.length,1);
 });
