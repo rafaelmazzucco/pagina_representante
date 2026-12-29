@@ -94,3 +94,42 @@ Referências oficiais verificadas na etapa anterior:
 - https://developers.google.com/search/docs/essentials/spam-policies — evitar afiliação de pouco valor original; navegação/comparações úteis.
 - https://developers.google.com/search/docs/crawling-indexing/qualify-outbound-links?hl=pt-BR — identificar links pagos com sponsored.
 - https://support.google.com/adsense/answer/7299563?hl=pt-BR — conteúdo original e navegação clara antes do pedido de aprovação.
+
+## v0.7.0 — vitrine mobile-first e importação pelo link
+
+- Home com busca, categorias, banner compacto e cards de produtos publicados; detalhes e fotos do próprio anúncio quando disponíveis e autorizados. Guias separados da vitrine.
+- Página Sobre com a formação e a atuação profissional de Rafael Mazzucco, incluindo declaração dos vínculos com Mazzu, Liga Acabamentos e Villacubas.
+- **Importar do Mercado Livre** em /admin/: cole o link de afiliado; se o encurtador levar a um perfil intermediário ou produto de catálogo sem item específico, cole também o link direto do anúncio. A consulta usa apenas a API oficial de leitura. Não acessa conta comercial Mazzu nem extrai dados de páginas por scraping.
+- Revise a prévia, confirme a correspondência do link e a autorização de reutilização de fotos/descrição; salve como rascunho ou publique. O link de afiliação original permanece separado da URL do anúncio. O cadastro anterior permanece, inclusive suas observações e evidências. Uma nova importação do mesmo item evita duplicidade.
+- Avaliações de compradores são identificadas como provenientes do Mercado Livre, nunca como uma nota do Conecta. Preço observado expira para exibição após 24 horas e avaliação após 7 dias. Nesta versão, nova consulta pelo admin atualiza os dados; ainda não há rotina periódica.
+- A importação não pressupõe autorização de uso público de fotos/descrição. Se não confirmada, os textos e imagens ficam restritos ao cadastro.
+- Para habilitar a integração, crie/autorize uma aplicação própria para o Conecta no portal de desenvolvedores. O titular deve assegurar que as permissões permitem a consulta de anúncios de terceiros e uso pretendido. **Não utilize token da Mazzu nem envie segredo no chat ou GitHub**.
+- Variáveis de ambiente: `ML_ACCESS_TOKEN` (token de teste temporário); para renovação, `ML_CLIENT_ID`, `ML_CLIENT_SECRET` e `ML_REFRESH_TOKEN` (refresh token inicial obtido com autorização OAuth). A API renova o token e armazena o par rotacionado em `CATALOG_STORAGE/market-token.json` com permissão 0600. Não incluir esse arquivo em backup exportável ou Git. A partir de v0.7.1, autorize pelo painel conforme instruções abaixo; não é mais necessário fornecer o refresh token inicial manualmente. A renovação é coordenada por lock no diretório persistente.
+- Sem credenciais, a vitrine e os cadastros existentes continuam funcionando; o importador apresenta erro explícito. O endpoint não promete disponibilidade de atributos, fotos, reviews ou descrição em anúncios cujo acesso não seja autorizado.
+- Ver documentação oficial: https://developers.mercadolivre.com.br/pt_br/publicacao-de-produtos ; https://developers.mercadolivre.com.br/pt_br/api-docs-pt-br/descricao-de-produtos ; https://developers.mercadolivre.com.br/pt_br/autenticacao-e-autorizacao ; https://developers.mercadolivre.com.br/pt_br/opinioes-sobre-um-produto .
+
+## v0.7.1 — autorização OAuth do Conecta
+
+1. Crie aplicação própria no DevCenter do Mercado Livre, não Mercado Pago. Use somente leitura, acesso offline e permissão funcional Publicação e sincronização (consulta de anúncios). Não habilite escrita.
+2. Configure a Redirect URI exatamente como `https://conectaacabamentos.com.br/admin/api/market/oauth/callback`, com PKCE habilitado (S256). Não inclua barra final. O domínio corresponde a `ADMIN_ORIGIN` já utilizado pelo painel.
+3. Na Hostinger, mantenha as variáveis existentes e adicione `ML_CLIENT_ID` (App ID) e `ML_CLIENT_SECRET` (Client Secret) diretamente nas variáveis de ambiente. Não publique no GitHub, não envie no chat. Não é necessário definir `ML_REFRESH_TOKEN` ou `ML_ACCESS_TOKEN` para a nova autorização.
+4. Implante a versão que retorna 0.7.1 em /health, entre em /admin/ e clique **Conectar Mercado Livre**. Autorize com a conta proprietária do Conecta; jamais com a conta comercial Mazzu. O callback valida state de uso único, troca o code com PKCE e redireciona ao admin, sem exibir tokens. Em caso de erro, reinicie a conexão.
+5. O token e a rotação de refresh ficam apenas no diretório persistente privado `CATALOG_STORAGE`, com permissões de arquivo 0600 e coordenação entre processos. Revogação ou alteração de senha pode exigir nova autorização. Confirme a conexão real antes de importar; o código não garante que a plataforma permita consultar anúncios de terceiros ou reutilizar conteúdo.
+6. Primeiro teste: use o link de afiliado fornecido pelo titular e, se necessário, o link direto do mesmo anúncio. Revise a prévia e confirme autorização de uso de imagens/descrição antes de publicá-lo.
+
+Documentação: https://developers.mercadolivre.com.br/pt_br/autenticacao-e-autorizacao ; https://developers.mercadolivre.com.br/pt_br/permissoes-funcionais .
+
+## v0.7.2 — callback obrigatório no DevCenter
+Informe `https://conectaacabamentos.com.br/api/mercadolivre/notificacoes` como URL de notificações. A rota pública responde HTTP 200 ao POST, GET e HEAD e não armazena nem processa os dados recebidos. Nenhum tópico precisa ser inscrito neste momento. Essa rota não é a URI de retorno OAuth. Implante a versão 0.7.2 antes de efetuar eventual verificação da URL pelo Mercado Livre.
+
+## v0.7.3 — preparação da verificação Google
+- Configure `GOOGLE_ADSENSE_PUBLISHER_ID` com seu identificador de editor `pub-...` ou `ca-pub-...` (16 dígitos), obtido no Google AdSense. O domínio publica a metatag `google-adsense-account` e o arquivo `/ads.txt` com a linha oficial. Sem ID válido, não publica uma autorização fictícia.
+- Opcional: `GOOGLE_SITE_VERIFICATION` recebe somente o valor de content da metatag Search Console para propriedade de prefixo; para propriedade de domínio, prefira a verificação via TXT DNS da Hostinger. Envie `https://conectaacabamentos.com.br/sitemap.xml` depois de verificar a propriedade.
+- A configuração NÃO ativa anúncios, rastreamento ou cookies. A aprovação no AdSense, políticas, consentimento aplicável e implementação dos anúncios são etapas posteriores. Não solicite revisão de uma vitrine vazia ou com conteúdo insuficiente.
+
+## v0.7.4 — Analytics do Conecta
+- Identificador público da propriedade GA4: `G-TT935L9RQP` (somente Conecta Acabamentos). Não é necessário configurar uma nova variável na Hostinger.
+- Modo de consentimento básico: nenhum script ou cookie do Google Analytics é carregado antes do aceite explícito. Recusar não impede navegação; Preferências de cookies no rodapé reabre a escolha. Revogação impede novos eventos e remove os cookies GA que o site controla.
+- Medição otimizada do fluxo deve permanecer desligada. Eventos próprios: `page_view`, `product_view` e `affiliate_click`. Os dois últimos incluem `product_id`, `product_name`, `product_category` e `merchant`; não são vendas nem comissões. Não enviamos nos eventos próprios o termo de pesquisa, parâmetros de URL, fragmentos ou URL do afiliado. Os recursos de publicidade e Google Signals permanecem desligados. O admin não recebe Analytics.
+- No GA4: depois de observar eventos reais, marque `affiliate_click` como evento principal (se desejado) e crie dimensões personalizadas no escopo do evento para produto/categoria. Valide em Tempo real usando uma visita própria com consentimento e clique real quando um produto estiver publicado. Não clique em publicidade nem efetue compra de teste para gerar comissão.
+- A página de privacidade foi atualizada para a coleta de análise; antes do AdSense, revisar consentimento de publicidade e requisitos aplicáveis (incluindo CMP quando exigida). Nenhum anúncio é ativado nesta versão.

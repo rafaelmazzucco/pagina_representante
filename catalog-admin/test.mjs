@@ -24,12 +24,26 @@ test('importação atômica, idempotência, separação de registros, histórico
 test('API privada, CSRF, importação, alteração, exportação e vitrine pública',async()=>{const d=temp(),pw='test-only-password-123456',port=32191;const proc=spawn(process.execPath,['-e',"require('./index.js')"],{cwd:path.dirname(new URL(import.meta.url).pathname),env:{...process.env,PORT:String(port),HOST:'127.0.0.1',CATALOG_STORAGE:d,ADMIN_PASSWORD:pw,NODE_ENV:'test'},stdio:['ignore','pipe','pipe']});let log='';proc.stderr.on('data',x=>log+=x);
  try{await Promise.race([once(proc.stdout,'data'),once(proc,'exit').then(()=>{throw Error(log)}),new Promise((_,reject)=>setTimeout(()=>reject(Error('timeout')),5000))]);
  const base='http://127.0.0.1:'+port,auth={'Authorization':'Basic '+Buffer.from('admin:'+pw).toString('base64')};
- const landing=await fetch(base+'/');assert.equal(landing.status,200);assert.equal(landing.headers.get('x-robots-tag'),'index, follow');assert.match(await landing.text(),/Escolha melhor os acabamentos/);assert.equal((await fetch(base+'/health')).status,200);assert.equal((await fetch(base+'/qualquer-rota')).status,404);assert.equal((await fetch(base+'/admin/api/products')).status,401);assert.equal((await fetch(base+'/admin/api/research/queue')).status,401);assert.equal((await fetch(base+'/admin/api/research/export')).status,401);assert.equal((await fetch(base+'/admin/api/indice')).status,401);assert.equal((await fetch(base+'/admin/api/indice/export')).status,401);assert.equal((await fetch(base+'/admin/indice.js')).status,401);
+ const notification=base+'/api/mercadolivre/notificacoes';
+ assert.equal((await fetch(notification)).status,200);
+ assert.equal((await fetch(notification,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({topic:'orders',resource:'/orders/example'})})).status,200);
+ assert.equal((await fetch(notification,{method:'PUT'})).status,405);
+ const landing=await fetch(base+'/');assert.equal(landing.status,200);
+ assert.match(landing.headers.get('content-security-policy'),/googletagmanager/);
+ const analytics=await fetch(base+'/assets/analytics.js');assert.equal(analytics.status,200);assert.match(await analytics.text(),/affiliate_click/);
+ const adminPage=await fetch(base+'/admin/',{headers:auth});assert.doesNotMatch(adminPage.headers.get('content-security-policy'),/googletagmanager/);assert.doesNotMatch(await adminPage.text(),/analytics.js|G-TT935L9RQP/);
+assert.equal(landing.headers.get('x-robots-tag'),'index, follow');assert.match(await landing.text(),/Encontre seus acabamentos/);assert.equal((await fetch(base+'/health')).status,200);assert.equal((await fetch(base+'/qualquer-rota')).status,404);assert.equal((await fetch(base+'/admin/api/products')).status,401);assert.equal((await fetch(base+'/admin/api/research/queue')).status,401);assert.equal((await fetch(base+'/admin/api/research/export')).status,401);assert.equal((await fetch(base+'/admin/api/indice')).status,401);assert.equal((await fetch(base+'/admin/api/indice/export')).status,401);assert.equal((await fetch(base+'/admin/indice.js')).status,401);
  assert.equal((await fetch(base+'/admin/',{headers:auth})).status,200);
  let r=await fetch(base+'/admin/api/products',{headers:auth}),a=await r.json();assert.equal(a.products.length,0);assert.equal(r.headers.get('x-robots-tag'),'noindex, nofollow');
  const write=(url,data,headers={})=>fetch(base+'/admin/api/'+url,{method:'POST',headers:{...auth,'Content-Type':'application/json',...headers},body:JSON.stringify(data)});
  assert.equal((await write('import',fixture)).status,403);
  const token={'X-CSRF-Token':a.csrf};
+ assert.equal((await fetch(base+'/admin/api/market/status')).status,401);
+ const ms=await (await fetch(base+'/admin/api/market/status',{headers:auth})).json();
+ assert.equal(typeof ms.configured,'boolean');assert.equal('access_token' in ms,false);
+ assert.equal((await write('market/oauth/start',{})).status,403);
+ assert.equal((await fetch(base+'/admin/api/market/oauth/callback?code=TEST&state=invalid',{headers:auth,redirect:'manual'})).headers.get('location'),'/admin/?market=error');
+
  assert.equal((await write('import',fixture,{...token,Origin:'https://evil.test'})).status,403);
  assert.equal((await write('import',fixture,token)).status,200);
  a=await (await fetch(base+'/admin/api/products',{headers:auth})).json();assert.equal(a.products.length,1);
@@ -101,7 +115,7 @@ test('LiteSpeed require() em produção migra base existente após backup síncr
  try{
   await Promise.race([once(proc.stdout,'data'),once(proc,'exit').then(()=>{throw Error(log)}),new Promise((_,reject)=>setTimeout(()=>reject(Error('timeout')),5000))]);
   const base='http://127.0.0.1:'+port,headers={Authorization:'Basic '+Buffer.from('admin:'+pw).toString('base64')};
-  assert.deepEqual(await (await fetch(base+'/health')).json(),{status:'ok',version:'0.6.0'});
+  assert.deepEqual(await (await fetch(base+'/health')).json(),{status:'ok',version:'0.7.4'});
   const data=await (await fetch(base+'/admin/api/products',{headers})).json();
   assert.equal(data.products.length,1);assert.equal(data.products[0].observations.length,2);assert.equal(data.products[0].affiliateHistory.length,1);
   const backups=fs.readdirSync(path.join(d,'backups'));assert.equal(backups.length,1);
@@ -149,11 +163,114 @@ test('Publicação opt-in, sem sobrescrever evidências ou exigir nota; arquivam
  assert.deepEqual(s.publicItems(),[]);
  p=s.publish(p.id,{action:'publish',revision:p.revision,url:'https://meli.la/teste',width:60,confirmed:true});
  assert.ok(isPublicProduct(p));assert.deepEqual(p.observations,before.observations);assert.deepEqual(p.researchEvidence,before.researchEvidence);assert.equal(p.status,'pesquisa');
- assert.equal(s.publicItems().length,1);assert.deepEqual(Object.keys(s.publicItems()[0]).sort(),['category','name','url','width']);
+ assert.equal(s.publicItems().length,1);assert.deepEqual(Object.keys(s.publicItems()[0]).sort(),['attributes','category','description','id','images','name','observedAt','price','rating','reviewCount','summary','url','width']);
  assert.throws(()=>s.publish(p.id,{action:'unpublish',revision:before.revision}),/alterado/);
  p=s.save({product:{...p,notes:'Anotação privada'},revision:p.revision},p.id);assert.ok(isPublicProduct(p));
  p=s.save({product:p,revision:p.revision,affiliate:{url:'https://meli.la/outro',observedAt:localDate()}},p.id);assert.equal(s.publicItems().length,0);
  p=s.publish(p.id,{action:'publish',revision:p.revision,url:'https://meli.la/outro',confirmed:true,width:null});assert.ok(isPublicProduct(p));
  p=s.save({product:{...p,status:'arquivado'},revision:p.revision},p.id);assert.equal(s.publicItems().length,0);assert.equal(p.publication,undefined);
  }finally{s.db.close()}
+});
+
+test('ML: consulta por link, autorização, dados incompletos e bloqueio de redirecionamentos externos',async()=>{
+ const {marketplace,itemId,resolveItem,imageUrl}=await import('./market.mjs');
+ const d=temp();try{
+ const url='https://produto.mercadolivre.com.br/MLB-12345678-gabinete-_JM',id='MLB12345678';
+ assert.equal(itemId(url),id);assert.equal(itemId('https://www.mercadolivre.com.br/gabinete/p/MLB12345678'),null);
+ assert.throws(()=>itemId('https://mercadolivre.com.br.evil.test/MLB-12345678'),/oficiais/);
+ assert.equal(imageUrl('https://evil.test/x.jpg'),'');assert.equal(imageUrl('https://http2.mlstatic.com/x.jpg'),'https://http2.mlstatic.com/x.jpg');
+ const reply=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'content-type':'application/json'}});
+ assert.equal(await resolveItem('https://meli.la/abc',async()=>new Response(null,{status:302,headers:{location:url}})),id);
+ assert.equal(await resolveItem('https://meli.la/abc',async()=>new Response(null,{status:302,headers:{location:'https://www.mercadolivre.com.br/social/alguem'}})),null);
+ await assert.rejects(()=>resolveItem('https://meli.la/abc',async()=>new Response(null,{status:302,headers:{location:'https://127.0.0.1/test'}})),/oficiais/);
+ const fake=async(u,options)=>{assert.equal(options.headers.Authorization,'Bearer test-only');if(u.endsWith('/description'))return reply({plain_text:'Descrição teste.'});if(u.includes('/reviews/'))return reply({rating_average:4.7,paging:{total:12}});return reply({id,title:'Gabinete teste',permalink:url,status:'active',currency_id:'BRL',price:543.01,pictures:[{secure_url:'https://http2.mlstatic.com/a.jpg'},{secure_url:'https://invalid.test/b.jpg'}],attributes:[{name:'Material',value_name:'MDF'}]})};
+ const integration=marketplace(d,{ML_ACCESS_TOKEN:'test-only'},fake);const snap=await integration.preview('https://meli.la/abc',url);assert.equal(snap.externalId,id);assert.equal(snap.price,543.01);assert.equal(snap.rating,4.7);assert.deepEqual(snap.images,['https://http2.mlstatic.com/a.jpg']);
+ await assert.rejects(()=>marketplace(d,{},fake).preview('https://meli.la/abc',url),/configurada/);
+ const s=openCatalog(':memory:');try{
+ const opts={url:'https://meli.la/abc',confirmed:true,publish:true,category:'gabinetes'};
+ let p=s.importMarket(snap,opts);assert.equal(s.publicItems()[0].description,'');assert.deepEqual(s.publicItems()[0].images,[]);assert.equal(s.publicItems()[0].price,543.01);
+ p=s.importMarket(snap,{...opts,contentRights:true,summary:'Dica original'});assert.equal(s.list().length,1);assert.equal(s.publicItems()[0].description,'Descrição teste.');assert.equal(s.publicItems()[0].images.length,1);
+ const {publicRoute}=await import('./public.mjs');const base='https://conectaacabamentos.com.br';
+ const home=publicRoute(new URL(base),s.publicItems()).body;assert.match(home,/Gabinete teste/);assert.match(home,/rel="sponsored noopener noreferrer"/);
+ const detail=publicRoute(new URL(base+'/produto/'+p.id+'/'),s.publicItems());assert.equal(detail.noindex,false);assert.match(detail.body,/Ficha técnica/);assert.match(detail.body,/Dica original/);assert.match(detail.body,/MDF/);
+ assert.match(publicRoute(new URL(base+'/sobre/'),s.publicItems()).body,/Rafael Mazzucco/);
+ assert.match(publicRoute(new URL(base+'/sitemap.xml'),s.publicItems()).body,new RegExp(p.id));
+ s.importMarket({...snap,observedAt:'2020-01-01T00:00:00.000Z'},opts);assert.equal(s.publicItems()[0].price,null);assert.equal(s.publicItems()[0].rating,null);
+ }finally{s.db.close()}
+ }finally{fs.rmSync(d,{recursive:true,force:true})}
+});
+
+test('OAuth Conecta: PKCE S256, state de uso único, persistência e rotação segura de refresh token',async()=>{
+ const {marketplace}=await import('./market.mjs');
+ const {createHash}=await import('node:crypto');
+ const dir=temp(),settings={ADMIN_ORIGIN:'https://conectaacabamentos.com.br',ML_CLIENT_ID:'123456',ML_CLIENT_SECRET:'segredo-ficticio'};
+ let verifier,authExchanges=0,refreshExchanges=0;
+ const id='MLB12345678',sourceUrl='https://produto.mercadolivre.com.br/MLB-12345678-teste-_JM';
+ const response=(v,status=200)=>new Response(JSON.stringify(v),{status});
+ const fake=async(url,opts)=>{
+  if(url.endsWith('/oauth/token')){
+   const p=opts.body;assert.equal(p.get('client_secret'),settings.ML_CLIENT_SECRET);
+   if(p.get('grant_type')==='authorization_code'){authExchanges++;verifier=p.get('code_verifier');assert.equal(p.get('redirect_uri'),settings.ADMIN_ORIGIN+'/admin/api/market/oauth/callback');assert.equal(p.get('code'),'TG-test');return response({access_token:'expired-test',refresh_token:'refresh-first',expires_in:1,scope:'read offline_access'})}
+   refreshExchanges++;assert.equal(p.get('grant_type'),'refresh_token');assert.equal(p.get('refresh_token'),'refresh-first');return response({access_token:'new-access',refresh_token:'refresh-next',expires_in:21600,scope:'read offline_access'});
+  }
+  assert.equal(opts.headers.Authorization,'Bearer new-access');
+  if(url.endsWith('/description'))return response({plain_text:'Descrição'});
+  if(url.includes('/reviews/'))return response({rating_average:4.1,paging:{total:5}});
+  return response({id,title:'Gabinete teste',status:'active',currency_id:'BRL',price:100,permalink:sourceUrl,pictures:[],attributes:[]});
+ };
+ try{
+ const m=marketplace(dir,settings,fake);assert.deepEqual(m.status(),{configured:true,connected:false,temporary:false,redirectUri:settings.ADMIN_ORIGIN+'/admin/api/market/oauth/callback'});
+ const u=new URL(m.oauthStart()),state=u.searchParams.get('state');
+ assert.equal(u.origin,'https://auth.mercadolivre.com.br');assert.equal(u.searchParams.get('code_challenge_method'),'S256');assert.equal(u.searchParams.get('scope'),'read offline_access');assert.ok(!u.href.includes(settings.ML_CLIENT_SECRET));
+ await assert.rejects(()=>m.oauthFinish(new URLSearchParams({state:'0'.repeat(64),code:'TG-test'})),/inválida/);
+ assert.equal(await m.oauthFinish(new URLSearchParams({state,code:'TG-test'})),true);assert.equal(createHash('sha256').update(verifier).digest('base64url'),u.searchParams.get('code_challenge'));assert.equal(authExchanges,1);
+ await assert.rejects(()=>m.oauthFinish(new URLSearchParams({state,code:'TG-test'})),/já utilizada/);
+ assert.equal(m.status().connected,true);const tokenFile=path.join(dir,'market-token.json');assert.equal(fs.statSync(tokenFile).mode&0o777,0o600);
+ const m2=marketplace(dir,settings,fake);const [p1,p2]=await Promise.all([m.preview('https://meli.la/abc',sourceUrl),m2.preview('https://meli.la/abc',sourceUrl)]);
+ assert.equal(p1.externalId,id);assert.equal(p2.externalId,id);assert.equal(refreshExchanges,1);assert.equal(JSON.parse(fs.readFileSync(tokenFile,'utf8')).refresh_token,'refresh-next');
+ const denied=new URL(m.oauthStart());assert.equal(await m.oauthFinish(new URLSearchParams({state:denied.searchParams.get('state'),error:'access_denied'})),false);
+ assert.equal(JSON.stringify(m.status()).includes('refresh-next'),false);
+ assert.equal(marketplace(dir,{},fake).status().configured,false);
+ }finally{fs.rmSync(dir,{recursive:true,force:true})}
+});
+
+test('Verificação AdSense e Search Console: opt-in por variável, ads.txt e segurança',async()=>{
+ const {publicRoute}=await import('./public.mjs');
+ const names=['GOOGLE_ADSENSE_PUBLISHER_ID','GOOGLE_SITE_VERIFICATION'],before=Object.fromEntries(names.map(k=>[k,process.env[k]]));
+ try{
+ const base='https://conectaacabamentos.com.br';const page=()=>publicRoute(new URL(base),[]).body,ads=()=>publicRoute(new URL(base+'/ads.txt'),[]);
+ for(const k of names)delete process.env[k];assert.equal(ads().status,404);assert.doesNotMatch(page(),/google-adsense-account|google-site-verification/);
+ process.env.GOOGLE_ADSENSE_PUBLISHER_ID='ca-pub-1234567890123456';process.env.GOOGLE_SITE_VERIFICATION='fictitious-verification_token-123';
+ assert.equal(ads().status,200);assert.equal(ads().body,'google.com, pub-1234567890123456, DIRECT, f08c47fec0942fa0\n');
+ assert.match(page(),/<meta name="google-adsense-account" content="ca-pub-1234567890123456">/);assert.match(page(),/<meta name="google-site-verification" content="fictitious-verification_token-123">/);
+ assert.doesNotMatch(page(),/googlesyndication|adsbygoogle/);
+ process.env.GOOGLE_ADSENSE_PUBLISHER_ID='invalid"><script>';process.env.GOOGLE_SITE_VERIFICATION='bad"><script>';assert.equal(ads().status,404);assert.doesNotMatch(page(),/google-adsense-account|google-site-verification/);
+ }finally{for(const k of names){if(before[k]===undefined)delete process.env[k];else process.env[k]=before[k]}}
+});
+
+test('Analytics: consentimento antes de qualquer tag, page_view e clique afiliado sem URL completa',async()=>{
+ const vm=await import('node:vm');const {publicRoute}=await import('./public.mjs');
+ const base='https://conectaacabamentos.com.br',product={id:'12345678-1234-1234-1234-123456789012',name:'Gabinete teste',category:'gabinetes',url:'https://meli.la/teste',images:[],attributes:{},price:null,rating:null,reviewCount:null};
+ const html=publicRoute(new URL(base+'/'),[product]).body;assert.match(html,/data-measurement="G-TT935L9RQP"/);assert.match(html,/data-affiliate-product="12345678/);assert.match(html,/data-analytics-choice="denied"/);assert.doesNotMatch(html,/src="https:\/\/www.googletagmanager.com/);
+ const script=publicRoute(new URL(base+'/assets/analytics.js'),[]).body.toString();
+ function env(initial=null){
+  let stored=initial,reloaded=0;const scripts=[],handlers={},createdCookies=[];
+  const button=v=>({dataset:{analyticsChoice:v},addEventListener(n,fn){this.clicked=fn},focus(){}});
+  const reject=button('denied'),accept=button('granted'),panel={hidden:true,querySelectorAll(){return [reject,accept]},querySelector(){return reject}};
+  const settings=button('settings');settings.hidden=true;
+  const link={dataset:{affiliateProduct:product.id,productName:product.name,productCategory:product.category},href:product.url};
+  const document={currentScript:{dataset:{measurement:'G-TT935L9RQP'}},title:'Produtos | Conecta Acabamentos',referrer:'https://example.com/a?private=yes',getElementById(id){return id==='analytics-consent'?panel:settings},querySelector(){return link},head:{appendChild(s){scripts.push(s)}},createElement(tag){return {tag}},addEventListener(name,fn){handlers[name]=fn}};
+  Object.defineProperty(document,'cookie',{get(){return '_ga=abc; _ga_TT935L9RQP=def; other=keep'},set(v){createdCookies.push(v)}});
+  const ctx={document,window:{},URL,URLSearchParams,encodeURIComponent,location:{origin:base,hostname:'conectaacabamentos.com.br',pathname:'/ofertas/',search:'?q=private-search',hash:'#private',reload(){reloaded++}},localStorage:{getItem(){return stored},setItem(k,v){stored=v}}};
+  vm.runInNewContext(script,ctx);
+  const events=()=>Array.from(ctx.window.dataLayer||[]).map(x=>Array.from(x));
+  return {ctx,panel,settings,accept,reject,scripts,createdCookies,events,click(){handlers.click({type:'click',target:{closest(){return link}},defaultPrevented:false})},stored:()=>stored,reloads:()=>reloaded};
+ }
+ const a=env();assert.equal(a.panel.hidden,false);assert.equal(a.scripts.length,0);a.click();assert.equal(a.events().length,0);
+ a.reject.clicked();assert.equal(a.stored(),'denied');assert.equal(a.scripts.length,0);assert.equal(a.panel.hidden,true);a.click();assert.equal(a.events().length,0);
+ a.settings.clicked();assert.equal(a.panel.hidden,false);a.accept.clicked();assert.equal(a.scripts.length,1);assert.equal(a.stored(),'granted');assert.match(a.scripts[0].src,/G-TT935L9RQP/);
+ a.click();const events=a.events();assert.ok(events.some(x=>x[0]==='event'&&x[1]==='page_view'));const click=events.find(x=>x[0]==='event'&&x[1]==='affiliate_click');assert.equal(click[2].product_id,product.id);assert.equal(click[2].page_location,base+'/ofertas/');
+ assert.doesNotMatch(JSON.stringify(events),/private-search|private=yes|meli\.la\/teste/);
+ a.settings.clicked();a.reject.clicked();assert.equal(a.reloads(),1);assert.equal(a.ctx.window['ga-disable-G-TT935L9RQP'],true);assert.ok(a.createdCookies.length>0);a.click();assert.equal(a.events().filter(x=>x[0]==='event'&&x[1]==='affiliate_click').length,1);
+ assert.equal(env('denied').scripts.length,0);assert.equal(env('granted').scripts.length,1);
 });
