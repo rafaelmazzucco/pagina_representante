@@ -111,7 +111,7 @@ test('LiteSpeed require() em produção migra base existente após backup síncr
  try{
   await Promise.race([once(proc.stdout,'data'),once(proc,'exit').then(()=>{throw Error(log)}),new Promise((_,reject)=>setTimeout(()=>reject(Error('timeout')),5000))]);
   const base='http://127.0.0.1:'+port,headers={Authorization:'Basic '+Buffer.from('admin:'+pw).toString('base64')};
-  assert.deepEqual(await (await fetch(base+'/health')).json(),{status:'ok',version:'0.7.2'});
+  assert.deepEqual(await (await fetch(base+'/health')).json(),{status:'ok',version:'0.7.3'});
   const data=await (await fetch(base+'/admin/api/products',{headers})).json();
   assert.equal(data.products.length,1);assert.equal(data.products[0].observations.length,2);assert.equal(data.products[0].affiliateHistory.length,1);
   const backups=fs.readdirSync(path.join(d,'backups'));assert.equal(backups.length,1);
@@ -228,4 +228,18 @@ test('OAuth Conecta: PKCE S256, state de uso único, persistência e rotação s
  assert.equal(JSON.stringify(m.status()).includes('refresh-next'),false);
  assert.equal(marketplace(dir,{},fake).status().configured,false);
  }finally{fs.rmSync(dir,{recursive:true,force:true})}
+});
+
+test('Verificação AdSense e Search Console: opt-in por variável, ads.txt e segurança',async()=>{
+ const {publicRoute}=await import('./public.mjs');
+ const names=['GOOGLE_ADSENSE_PUBLISHER_ID','GOOGLE_SITE_VERIFICATION'],before=Object.fromEntries(names.map(k=>[k,process.env[k]]));
+ try{
+ const base='https://conectaacabamentos.com.br';const page=()=>publicRoute(new URL(base),[]).body,ads=()=>publicRoute(new URL(base+'/ads.txt'),[]);
+ for(const k of names)delete process.env[k];assert.equal(ads().status,404);assert.doesNotMatch(page(),/google-adsense-account|google-site-verification/);
+ process.env.GOOGLE_ADSENSE_PUBLISHER_ID='ca-pub-1234567890123456';process.env.GOOGLE_SITE_VERIFICATION='fictitious-verification_token-123';
+ assert.equal(ads().status,200);assert.equal(ads().body,'google.com, pub-1234567890123456, DIRECT, f08c47fec0942fa0\n');
+ assert.match(page(),/<meta name="google-adsense-account" content="ca-pub-1234567890123456">/);assert.match(page(),/<meta name="google-site-verification" content="fictitious-verification_token-123">/);
+ assert.doesNotMatch(page(),/googlesyndication|adsbygoogle/);
+ process.env.GOOGLE_ADSENSE_PUBLISHER_ID='invalid"><script>';process.env.GOOGLE_SITE_VERIFICATION='bad"><script>';assert.equal(ads().status,404);assert.doesNotMatch(page(),/google-adsense-account|google-site-verification/);
+ }finally{for(const k of names){if(before[k]===undefined)delete process.env[k];else process.env[k]=before[k]}}
 });
