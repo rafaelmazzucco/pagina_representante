@@ -121,3 +121,8 @@ Documentação: https://developers.mercadolivre.com.br/pt_br/autenticacao-e-auto
 
 ## v0.7.2 — callback obrigatório no DevCenter
 Informe `https://conectaacabamentos.com.br/api/mercadolivre/notificacoes` como URL de notificações. A rota pública responde HTTP 200 ao POST, GET e HEAD e não armazena nem processa os dados recebidos. Nenhum tópico precisa ser inscrito neste momento. Essa rota não é a URI de retorno OAuth. Implante a versão 0.7.2 antes de efetuar eventual verificação da URL pelo Mercado Livre.
+
+## v0.7.3 — preparação da verificação Google
+- Configure `GOOGLE_ADSENSE_PUBLISHER_ID` com seu identificador de editor `pub-...` ou `ca-pub-...` (16 dígitos), obtido no Google AdSense. O domínio publica a metatag `google-adsense-account` e o arquivo `/ads.txt` com a linha oficial. Sem ID válido, não publica uma autorização fictícia.
+- Opcional: `GOOGLE_SITE_VERIFICATION` recebe somente o valor de content da metatag Search Console para propriedade de prefixo; para propriedade de domínio, prefira a verificação via TXT DNS da Hostinger. Envie `https://conectaacabamentos.com.br/sitemap.xml` depois de verificar a propriedade.
+- A configuração NÃO ativa anúncios, rastreamento ou cookies. A aprovação no AdSense, políticas, consentimento aplicável e implementação dos anúncios são etapas posteriores. Não solicite revisão de uma vitrine vazia ou com conteúdo insuficiente.
