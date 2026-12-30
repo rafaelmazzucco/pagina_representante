@@ -32,7 +32,7 @@ test('API privada, CSRF, importação, alteração, exportação e vitrine públ
  assert.match(landing.headers.get('content-security-policy'),/googletagmanager/);
  const analytics=await fetch(base+'/assets/analytics.js');assert.equal(analytics.status,200);assert.match(await analytics.text(),/affiliate_click/);
  const adminPage=await fetch(base+'/admin/',{headers:auth});assert.doesNotMatch(adminPage.headers.get('content-security-policy'),/googletagmanager/);assert.doesNotMatch(await adminPage.text(),/analytics.js|G-TT935L9RQP/);
-assert.equal(landing.headers.get('x-robots-tag'),'index, follow');assert.match(await landing.text(),/Encontre seus acabamentos/);assert.equal((await fetch(base+'/health')).status,200);assert.equal((await fetch(base+'/qualquer-rota')).status,404);assert.equal((await fetch(base+'/admin/api/products')).status,401);assert.equal((await fetch(base+'/admin/api/research/queue')).status,401);assert.equal((await fetch(base+'/admin/api/research/export')).status,401);assert.equal((await fetch(base+'/admin/api/indice')).status,401);assert.equal((await fetch(base+'/admin/api/indice/export')).status,401);assert.equal((await fetch(base+'/admin/indice.js')).status,401);
+assert.equal(landing.headers.get('x-robots-tag'),'index, follow');assert.match(await landing.text(),/Seu banheiro começa aqui/);assert.equal((await fetch(base+'/health')).status,200);assert.equal((await fetch(base+'/qualquer-rota')).status,404);assert.equal((await fetch(base+'/admin/api/products')).status,401);assert.equal((await fetch(base+'/admin/api/research/queue')).status,401);assert.equal((await fetch(base+'/admin/api/research/export')).status,401);assert.equal((await fetch(base+'/admin/api/indice')).status,401);assert.equal((await fetch(base+'/admin/api/indice/export')).status,401);assert.equal((await fetch(base+'/admin/indice.js')).status,401);
  assert.equal((await fetch(base+'/admin/',{headers:auth})).status,200);
  let r=await fetch(base+'/admin/api/products',{headers:auth}),a=await r.json();assert.equal(a.products.length,0);assert.equal(r.headers.get('x-robots-tag'),'noindex, nofollow');
  const write=(url,data,headers={})=>fetch(base+'/admin/api/'+url,{method:'POST',headers:{...auth,'Content-Type':'application/json',...headers},body:JSON.stringify(data)});
@@ -79,7 +79,7 @@ test('migração aditiva e revisão editorial sem pontuação ou interferência 
  assert.deepEqual(s.get(p.id),p);
  p=s.save({product:p,revision:p.revision,review},p.id);assert.equal(p.editorialHistory.length,1);assert.equal(p.editorialHistory[0].criteria.avaliacoes.status,'pendente');assert.equal(p.editorialHistory[0].criteria.material.status,'documentado');assert.equal('score' in p.editorialHistory[0],false);assert.deepEqual(p.observations,original.observations);assert.deepEqual(p.affiliateHistory,original.affiliateHistory);
  const first=p.editorialHistory[0];p=s.save({product:p,revision:p.revision,affiliate:{url:'https://meli.la/teste',commission:8,observedAt:'2026-12-28'}},p.id);assert.deepEqual(p.editorialHistory,[first]);
- p=s.save({product:p,revision:p.revision,review:{...review,criteria:{}}},p.id);assert.equal(p.editorialHistory.length,2);assert.deepEqual(p.editorialHistory[1],first);assert.equal(s.exportData().schemaVersion,3);
+ p=s.save({product:p,revision:p.revision,review:{...review,criteria:{}}},p.id);assert.equal(p.editorialHistory.length,2);assert.deepEqual(p.editorialHistory[1],first);assert.equal(s.exportData().schemaVersion,4);
  s.db.close();s=openCatalog(dbPath);assert.deepEqual(s.get(p.id),p);assert.deepEqual(s.importPilot(fixture),{added:0,skipped:1,extra:0,total:1});
  }finally{s.db.close();fs.rmSync(d,{recursive:true,force:true})}});
 const marketId='MLB12345678',marketUrl='https://www.mercadolivre.com.br/teste/p/'+marketId;
@@ -115,7 +115,7 @@ test('LiteSpeed require() em produção migra base existente após backup síncr
  try{
   await Promise.race([once(proc.stdout,'data'),once(proc,'exit').then(()=>{throw Error(log)}),new Promise((_,reject)=>setTimeout(()=>reject(Error('timeout')),5000))]);
   const base='http://127.0.0.1:'+port,headers={Authorization:'Basic '+Buffer.from('admin:'+pw).toString('base64')};
-  assert.deepEqual(await (await fetch(base+'/health')).json(),{status:'ok',version:'0.7.4'});
+  assert.deepEqual(await (await fetch(base+'/health')).json(),{status:'ok',version:'0.8.0'});
   const data=await (await fetch(base+'/admin/api/products',{headers})).json();
   assert.equal(data.products.length,1);assert.equal(data.products[0].observations.length,2);assert.equal(data.products[0].affiliateHistory.length,1);
   const backups=fs.readdirSync(path.join(d,'backups'));assert.equal(backups.length,1);
@@ -163,7 +163,7 @@ test('Publicação opt-in, sem sobrescrever evidências ou exigir nota; arquivam
  assert.deepEqual(s.publicItems(),[]);
  p=s.publish(p.id,{action:'publish',revision:p.revision,url:'https://meli.la/teste',width:60,confirmed:true});
  assert.ok(isPublicProduct(p));assert.deepEqual(p.observations,before.observations);assert.deepEqual(p.researchEvidence,before.researchEvidence);assert.equal(p.status,'pesquisa');
- assert.equal(s.publicItems().length,1);assert.deepEqual(Object.keys(s.publicItems()[0]).sort(),['attributes','category','description','id','images','name','observedAt','price','rating','reviewCount','summary','url','width']);
+ assert.equal(s.publicItems().length,1);assert.deepEqual(Object.keys(s.publicItems()[0]).sort(),['attributes','category','description','descriptionSource','id','images','name','observedAt','price','rating','reviewCount','summary','url','width']);
  assert.throws(()=>s.publish(p.id,{action:'unpublish',revision:before.revision}),/alterado/);
  p=s.save({product:{...p,notes:'Anotação privada'},revision:p.revision},p.id);assert.ok(isPublicProduct(p));
  p=s.save({product:p,revision:p.revision,affiliate:{url:'https://meli.la/outro',observedAt:localDate()}},p.id);assert.equal(s.publicItems().length,0);
@@ -273,4 +273,26 @@ test('Analytics: consentimento antes de qualquer tag, page_view e clique afiliad
  assert.doesNotMatch(JSON.stringify(events),/private-search|private=yes|meli\.la\/teste/);
  a.settings.clicked();a.reject.clicked();assert.equal(a.reloads(),1);assert.equal(a.ctx.window['ga-disable-G-TT935L9RQP'],true);assert.ok(a.createdCookies.length>0);a.click();assert.equal(a.events().filter(x=>x[0]==='event'&&x[1]==='affiliate_click').length,1);
  assert.equal(env('denied').scripts.length,0);assert.equal(env('granted').scripts.length,1);
+});
+
+test('cadastro visual: validação, fotos privadas, publicação, preço, revisões e persistência',()=>{
+ const dir=temp(),fn=path.join(dir,'catalog.sqlite');let s=openCatalog(fn);
+ const data='/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAAQABADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwD3+iiigD//2Q==';
+ const input={action:'draft',name:'Gabinete de teste',category:'gabinetes',width:60,description:'Descrição de teste',summary:'Dica de teste',attributes:{Material:'MDF'},images:[{data}],contentRights:true,url:'https://meli.la/teste',confirmed:true,price:123,priceConfirmed:true};
+ try{
+  assert.throws(()=>s.saveManual({...input,images:[{data:'c2NyaXB0'}]}),/JPEG/);
+  assert.throws(()=>s.saveManual({...input,action:'publish',url:'https://meli.la.evil.test/teste'}),/Mercado Livre/);
+  assert.throws(()=>s.saveManual({...input,action:'publish',contentRights:false}),/autorização/);
+  assert.throws(()=>s.saveManual({...input,priceConfirmed:false}),/preço/);
+  assert.equal(s.list().length,0);
+  let p=s.saveManual(input);const id=p.id,hash=p.manualContent.images[0];
+  assert.equal(s.publicItems().length,0);assert.equal(s.readMedia(id,hash),null);assert.deepEqual(Buffer.from(s.readMedia(id,hash,true)),Buffer.from(data,'base64'));
+  assert.equal(s.exportData().media[0].data,data);
+  s.db.close();s=openCatalog(fn);assert.equal(s.get(id).manualContent.description,input.description);
+  const edit={...input,action:'publish',revision:p.revision,images:[hash],priceConfirmed:false};
+  p=s.saveManual(edit,id);const pub=s.publicItems()[0];assert.equal(pub.price,123);assert.equal(pub.description,input.description);assert.equal(pub.attributes.Largura,'60 cm');assert.equal(pub.width,60);assert.equal(pub.images[0],'/media/'+id+'/'+hash+'.jpg');assert.equal(pub.rating,null);assert.ok(s.readMedia(id,hash));assert.throws(()=>s.saveManual(edit,id),/alterado/);
+  const doc=JSON.parse(s.db.prepare('SELECT doc FROM products WHERE id=?').get(id).doc);doc.manualContent.observedAt=new Date(Date.now()-86400001).toISOString();s.db.prepare('UPDATE products SET doc=? WHERE id=?').run(JSON.stringify(doc),id);assert.equal(s.publicItems()[0].price,null);
+  p=s.saveManual({...edit,revision:p.revision,action:'draft'},id);assert.equal(s.publicItems().length,0);assert.equal(s.readMedia(id,hash),null);
+  p=s.saveManual({...edit,revision:p.revision,action:'draft',images:[]},id);assert.equal(s.readMedia(id,hash,true),null);assert.equal(s.exportData().media.length,0);
+ }finally{s.db.close();fs.rmSync(dir,{recursive:true,force:true})}
 });

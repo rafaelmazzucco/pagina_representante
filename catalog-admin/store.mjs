@@ -3,6 +3,7 @@ import {randomUUID,createHash} from 'node:crypto';
 import {imageUrl} from './market.mjs';
 import {analyzeCuration,buildQueue,validIdentity,exactMarketUrl,REVIEW_SCOPES} from './curation.mjs';
 export const CATEGORIES=['gabinetes','cubas','torneiras','espelhos','paineis','rodapes','outros'];
+export const BATHROOM_CATEGORIES=['gabinetes','cubas','torneiras','espelhos'];
 export const STATUS=['pesquisa','revisao','conferido','arquivado'];
 export const CRITERIA=Object.freeze({material:20,custo_beneficio:15,avaliacoes:40,funcionalidade:10,instalacao:10,logistica:5});
 export const SOURCES=['indice_web','perfil_afiliado','anuncio_verificado','ficha_fabricante','manual'];
@@ -30,6 +31,18 @@ export function isPublicProduct(p,day=today()){
  if(!pub||p.status==='arquivado'||!a||a.url!==pub.url||a.eligibility!=='confirmada'||a.effectiveFrom&&a.effectiveFrom>day||a.effectiveUntil&&a.effectiveUntil<day)return false;
  try{return publicAffiliateUrl(pub.url)===pub.url&&pub.name===p.name&&pub.category===p.category}catch{return false}
 }
+function validJpeg(b){
+ if(b.length<20||b.length>240000||b[0]!==255||b[1]!==216||b.at(-2)!==255||b.at(-1)!==217)return false;
+ let i=2;
+ while(i+4<b.length){
+  if(b[i++]!==255)return false;while(b[i]===255)i++;const marker=b[i++];
+  if(marker===218||marker===217)return false;
+  const len=b.readUInt16BE(i);if(len<2||i+len>b.length)return false;
+  if([192,193,194].includes(marker)&&len>=8){const h=b.readUInt16BE(i+3),w=b.readUInt16BE(i+5);return w>0&&h>0&&w<=1600&&h<=1600}
+  i+=len;
+ }
+ return false;
+}
 function cleanReview(input){
  const criteria={};for(const key of Object.keys(CRITERIA)){
   const v=input.criteria?.[key]||{},status=choice(v.status,['pendente','em_analise','documentado'],'pendente'),sourceUrl=url(v.sourceUrl),notes=str(v.notes,3000);
@@ -47,11 +60,12 @@ export function openCatalog(filename){
  CREATE TABLE IF NOT EXISTS affiliate_terms(seq INTEGER PRIMARY KEY AUTOINCREMENT,product_id TEXT NOT NULL REFERENCES products(id),import_key TEXT UNIQUE,recorded_at TEXT NOT NULL,doc TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS editorial_reviews(seq INTEGER PRIMARY KEY AUTOINCREMENT,product_id TEXT NOT NULL REFERENCES products(id),import_key TEXT UNIQUE,recorded_at TEXT NOT NULL,doc TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS research_evidence(seq INTEGER PRIMARY KEY AUTOINCREMENT,product_id TEXT NOT NULL REFERENCES products(id),import_key TEXT UNIQUE,recorded_at TEXT NOT NULL,doc TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS product_media(product_id TEXT NOT NULL REFERENCES products(id),hash TEXT NOT NULL,bytes BLOB NOT NULL,PRIMARY KEY(product_id,hash));
  CREATE INDEX IF NOT EXISTS evidence_product ON research_evidence(product_id,seq);
  CREATE INDEX IF NOT EXISTS review_product ON editorial_reviews(product_id,seq);
  CREATE INDEX IF NOT EXISTS obs_product ON observations(product_id,seq);
  CREATE INDEX IF NOT EXISTS terms_product ON affiliate_terms(product_id,seq);
- PRAGMA user_version=4;`);
+ PRAGMA user_version=5;`);
  const row=(id)=>db.prepare('SELECT * FROM products WHERE id=?').get(id);
  const history=(table,id)=>db.prepare('SELECT seq,recorded_at,doc FROM '+table+' WHERE product_id=? ORDER BY seq DESC').all(id).map(r=>({seq:r.seq,recordedAt:r.recorded_at,...decode(r)}));
  function get(id){const p=row(id);if(!p)return null;return {id:p.id,revision:p.revision,createdAt:p.created_at,updatedAt:p.updated_at,...decode(p),observations:history('observations',id),affiliateHistory:history('affiliate_terms',id),editorialHistory:history('editorial_reviews',id),researchEvidence:history('research_evidence',id)}}
@@ -71,7 +85,7 @@ export function openCatalog(filename){
   }
   checkConfirmed(p,[...(observation?[observation]:[]),...(old?history('observations',id):[])]);
   // Preserve the separate authorization unless the product identity/content changes.
-  if(old){const previous=decode(old);if(previous.marketSnapshot&&p.externalId===previous.externalId&&p.idType===previous.idType)p.marketSnapshot=previous.marketSnapshot;if(previous.publication&&['name','category','externalId','idType'].every(k=>p[k]===previous[k])&&p.status!=='arquivado')p.publication=previous.publication;}
+  if(old){const previous=decode(old);if(previous.manualContent&&p.externalId===previous.externalId&&p.idType===previous.idType)p.manualContent=previous.manualContent;if(previous.marketSnapshot&&p.externalId===previous.externalId&&p.idType===previous.idType)p.marketSnapshot=previous.marketSnapshot;if(previous.publication&&['name','category','externalId','idType'].every(k=>p[k]===previous[k])&&p.status!=='arquivado')p.publication=previous.publication;}
   if(!id){id=randomUUID();db.prepare('INSERT INTO products(id,created_at,updated_at,doc) VALUES(?,?,?,?)').run(id,now(),now(),JSON.stringify(p))}else db.prepare('UPDATE products SET doc=?,updated_at=?,revision=revision+1 WHERE id=?').run(JSON.stringify(p),now(),id);
   if(observation)insertHistory('observations',id,observation);
   if(affiliate)insertHistory('affiliate_terms',id,affiliate);
@@ -122,9 +136,73 @@ export function openCatalog(filename){
   if(!a||a.url!==link||a.eligibility!=='confirmada')insertHistory('affiliate_terms',id,cleanAffiliate({url:link,observedAt:today(),eligibility:input.publish===true?'confirmada':'pendente',destination:'pendente',notes:'Link fornecido e associado ao anúncio pelo titular.'}));
   return get(id);
  })}
- function publicItems(){return list().filter(p=>isPublicProduct(p)).map(p=>{
-  const m=p.marketSnapshot,fresh=m&&Date.now()-Date.parse(m.observedAt)<=86400000&&Date.now()>=Date.parse(m.observedAt),reviewFresh=m&&Date.now()-Date.parse(m.observedAt)<=7*86400000&&Date.now()>=Date.parse(m.observedAt);
-  return {id:p.id,name:p.publication.name,category:p.publication.category,url:p.publication.url,width:p.publication.width,images:m?.contentRights&&p.imageRights==='autorizado'?m.images:[],description:m?.contentRights?m.description:'',attributes:m?.attributes||{},summary:m?.summary||'',price:fresh?m.price:null,rating:reviewFresh?m.rating:null,reviewCount:reviewFresh?m.reviewCount:null,observedAt:m?.observedAt||null};
+ // Uploaded photos are kept with the catalog database, outside the deploy directory.
+ function readMedia(id,hash,privateAccess=false){
+  const p=get(id);
+  if(!p||!p.manualContent?.images.includes(hash)||(!privateAccess&&(!isPublicProduct(p)||!p.manualContent.contentRights||!BATHROOM_CATEGORIES.includes(p.category))))return null;
+  return db.prepare('SELECT bytes FROM product_media WHERE product_id=? AND hash=?').get(id,hash)?.bytes||null;
+ }
+ function saveManual(input,id=null){return transaction(()=>{
+  if(!input||typeof input!=='object'||!['draft','publish'].includes(input.action))throw Error('Cadastro inválido.');
+  const old=id?row(id):null;
+  if(id&&!old)throw Object.assign(Error('Produto não encontrado.'),{status:404});
+  if(old&&input.revision!==old.revision)throw Object.assign(Error('Cadastro alterado. Recarregue e tente novamente.'),{status:409});
+  const p=old?decode(old):cleanProduct({name:input.name,category:input.category});
+  const name=str(input.name,200);if(!name)throw Error('Informe o nome do produto.');
+  if(!BATHROOM_CATEGORIES.includes(input.category))throw Error('Escolha uma categoria de banheiro.');const category=input.category;
+  const link=str(input.url,2048);if(link)publicAffiliateUrl(link);
+  const publishing=input.action==='publish',rights=input.contentRights===true;
+  if(publishing&&(!link||input.confirmed!==true))throw Error('Confirme o link de afiliado antes de publicar.');
+  if(publishing&&p.status==='arquivado')throw Error('Este cadastro está arquivado. Reative-o nos dados avançados.');
+  const previous=old?history('affiliate_terms',id)[0]:null,same=previous?.url===link;
+  if(publishing&&same&&(previous.eligibility==='inelegivel'||previous.effectiveFrom&&previous.effectiveFrom>today()||previous.effectiveUntil&&previous.effectiveUntil<today()))throw Error('O link está fora das condições registradas.');
+  if(!Array.isArray(input.images)||input.images.length>6)throw Error('Adicione até seis fotos.');
+  const pending=new Map(),images=[],allowedMarket=new Set(p.marketSnapshot?.images||[]);
+  let total=0;
+  for(const entry of input.images){
+   let key;
+   if(typeof entry==='string'){
+    if(allowedMarket.has(entry)&&imageUrl(entry)===entry)key=entry;
+    else if(/^[a-f0-9]{64}$/.test(entry)&&old&&p.manualContent?.images.includes(entry)&&db.prepare('SELECT 1 FROM product_media WHERE product_id=? AND hash=?').get(id,entry))key=entry;
+    else throw Error('Foto não pertence a este cadastro.');
+   }else{
+    const raw=entry?.data;
+    if(typeof raw!=='string'||raw.length>330000||!(/^[A-Za-z0-9+/]+={0,2}$/.test(raw)))throw Error('Imagem inválida ou muito grande.');
+    const bytes=Buffer.from(raw,'base64');
+    // Browser re-encodes to JPEG. Enforce type, size and a bounded JPEG frame on the server.
+    if(bytes.toString('base64')!==raw||!validJpeg(bytes))throw Error('Envie uma imagem JPEG válida de até 240 KB.');
+    total+=bytes.length;if(total>1440000)throw Error('O conjunto de fotos é muito grande.');
+    key=createHash('sha256').update(bytes).digest('hex');pending.set(key,bytes);
+   }
+   if(!images.includes(key))images.push(key);
+  }
+  if(publishing&&(images.length||input.description||input.summary)&&!rights)throw Error('Confirme a autorização de uso das fotos e dos textos antes de publicar.');
+  const width=number(input.width,1,1000),price=number(input.price,0,1e8),prior=p.manualContent;
+  let observedAt=null;
+  if(price!==null){
+   if(input.priceConfirmed===true)observedAt=now();
+   else if(prior?.price===price&&prior.link===link)observedAt=prior.observedAt;
+   else throw Error('Confirme que o preço foi consultado hoje ou deixe o campo vazio.');
+  }
+  const attributes=Object.fromEntries(Object.entries(obj(input.attributes)).map(([k,v])=>[str(k,100),str(v,300)]).filter(([k,v])=>k&&v));
+  if(width!==null)attributes['Largura']=width+' cm';
+  p.name=name;p.category=category;p.manualContent={images,contentRights:rights,description:str(input.description,10000),summary:str(input.summary,1500),attributes,price,observedAt,width,link,marketLinked:!!(p.marketSnapshot&&same&&(!prior||prior.marketLinked))};
+  if(publishing)p.publication={name,category,url:link,width,approvedDate:today()};
+  else delete p.publication;
+  if(!old){id=randomUUID();db.prepare('INSERT INTO products(id,created_at,updated_at,doc) VALUES(?,?,?,?)').run(id,now(),now(),JSON.stringify(p))}
+  else db.prepare('UPDATE products SET doc=?,updated_at=?,revision=revision+1 WHERE id=?').run(JSON.stringify(p),now(),id);
+  for(const [hash,bytes] of pending)db.prepare('INSERT OR IGNORE INTO product_media(product_id,hash,bytes) VALUES(?,?,?)').run(id,hash,bytes);
+  // Remove unreferenced uploads only after the new document is saved, in the same transaction.
+  for(const {hash} of db.prepare('SELECT hash FROM product_media WHERE product_id=?').all(id))if(!images.includes(hash))db.prepare('DELETE FROM product_media WHERE product_id=? AND hash=?').run(id,hash);
+  if(link&&(!same||publishing&&previous.eligibility!=='confirmada'))insertHistory('affiliate_terms',id,cleanAffiliate({
+   url:link,commission:same?previous.commission:null,windowHours:same?previous.windowHours:null,observedAt:today(),effectiveFrom:same?previous.effectiveFrom:null,effectiveUntil:same?previous.effectiveUntil:null,eligibility:publishing?'confirmada':'pendente',destination:same?previous.destination:'pendente',commissionSource:same?previous.commissionSource:'',notes:'Link associado pelo titular, sem teste de atribuição de venda.'
+  }));
+  return get(id);
+ })}
+ function publicItems(){return list().filter(p=>isPublicProduct(p)&&BATHROOM_CATEGORIES.includes(p.category)).map(p=>{
+  const c=p.manualContent,m=!c||c.marketLinked&&c.link===p.publication.url?p.marketSnapshot:null,fresh=x=>x&&Date.now()-Date.parse(x.observedAt)<=86400000&&Date.now()>=Date.parse(x.observedAt),reviewFresh=m&&Date.now()-Date.parse(m.observedAt)<=7*86400000&&Date.now()>=Date.parse(m.observedAt);
+  const images=c?c.contentRights?c.images.map(x=>/^[a-f0-9]{64}$/.test(x)?'/media/'+p.id+'/'+x+'.jpg':x):[]:m?.contentRights&&p.imageRights==='autorizado'?m.images:[];
+  return {id:p.id,name:p.publication.name,category:p.publication.category,url:p.publication.url,width:p.publication.width,images,description:c?(c.contentRights?c.description:''):m?.contentRights?m.description:'',descriptionSource:c?'manual':'market',attributes:c?c.attributes:m?.attributes||{},summary:c?(c.contentRights?c.summary:''):m?.summary||'',price:c?.price!=null?(c.link===p.publication.url&&fresh(c)?c.price:null):fresh(m)?m.price:null,rating:reviewFresh?m.rating:null,reviewCount:reviewFresh?m.reviewCount:null,observedAt:c?.price!=null?c.observedAt:m?.observedAt||null};
  }).sort((a,b)=>a.category.localeCompare(b.category)||a.name.localeCompare(b.name,'pt-BR'));}
  function importPilot(input){if(!input||!Array.isArray(input.observacoes)||input.observacoes.length>1000||!input.observacoes.length)throw Error('Selecione um JSON de pesquisa Conecta com observacoes.');return transaction(()=>{
   let added=0,skipped=0,extra=0;
@@ -185,5 +263,5 @@ export function openCatalog(filename){
   for(const id of new Set(pending.map(x=>x.id)))db.prepare('UPDATE products SET revision=revision+1,updated_at=? WHERE id=?').run(now(),id);
   return {added:pending.length,duplicates:preview.duplicates,products:new Set(pending.map(x=>x.id)).size};
  })}
- return {db,get,list,save,publish,importMarket,publicItems,importPilot,previewResearch:input=>previewResearch(input).preview,importResearch,queue:()=>buildQueue(list()),curation:id=>{const p=get(id);return p?analyzeCuration(p):null},exportData:()=>({schemaVersion:3,exportedAt:now(),products:list()})}
+ return {db,get,list,save,publish,importMarket,saveManual,readMedia,publicItems,importPilot,previewResearch:input=>previewResearch(input).preview,importResearch,queue:()=>buildQueue(list()),curation:id=>{const p=get(id);return p?analyzeCuration(p):null},exportData:()=>({schemaVersion:4,exportedAt:now(),products:list(),media:db.prepare('SELECT product_id,hash,bytes FROM product_media').all().map(r=>({productId:r.product_id,hash:r.hash,data:Buffer.from(r.bytes).toString('base64')}))})}
 }
