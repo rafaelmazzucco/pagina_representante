@@ -115,7 +115,7 @@ test('LiteSpeed require() em produção migra base existente após backup síncr
  try{
   await Promise.race([once(proc.stdout,'data'),once(proc,'exit').then(()=>{throw Error(log)}),new Promise((_,reject)=>setTimeout(()=>reject(Error('timeout')),5000))]);
   const base='http://127.0.0.1:'+port,headers={Authorization:'Basic '+Buffer.from('admin:'+pw).toString('base64')};
-  assert.deepEqual(await (await fetch(base+'/health')).json(),{status:'ok',version:'0.8.1'});
+  assert.deepEqual(await (await fetch(base+'/health')).json(),{status:'ok',version:'0.8.2'});
   const data=await (await fetch(base+'/admin/api/products',{headers})).json();
   assert.equal(data.products.length,1);assert.equal(data.products[0].observations.length,2);assert.equal(data.products[0].affiliateHistory.length,1);
   const backups=fs.readdirSync(path.join(d,'backups'));assert.equal(backups.length,1);
@@ -299,4 +299,43 @@ test('cadastro visual: validação, fotos privadas, publicação, preço, revis�
   p=s.saveManual({...edit,revision:p.revision,action:'draft'},id);assert.equal(s.publicItems().length,0);assert.equal(s.readMedia(id,hash),null);
   p=s.saveManual({...edit,revision:p.revision,action:'draft',images:[]},id);assert.equal(s.readMedia(id,hash,true),null);assert.equal(s.exportData().media.length,0);
  }finally{s.db.close();fs.rmSync(dir,{recursive:true,force:true})}
+});
+
+test('Mercado Livre: catálogo PDP, User Product, parâmetros de anúncio e preços com origem explícita',async()=>{
+ const {marketplace,marketTarget,resolveTarget}=await import('./market.mjs');
+ const catalog='MLB12345678',offer='MLB876543210',up='MLBU76543210',catalogUrl='https://www.mercadolivre.com.br/gabinete/p/'+catalog,upUrl='https://www.mercadolivre.com.br/gabinete/up/'+up,offerUrl='https://produto.mercadolivre.com.br/MLB-876543210-gabinete-_JM';
+ assert.deepEqual(marketTarget(catalogUrl),{item:null,catalog,userProduct:null});
+ assert.equal(marketTarget(catalogUrl+'?pdp_filters=item_id%3A'+offer).item,offer);
+ assert.equal(marketTarget(catalogUrl+'#wid='+offer).item,offer);
+ assert.equal(marketTarget(upUrl).userProduct,up);
+ assert.throws(()=>marketTarget(catalogUrl+'?wid='+offer+'#item_id=MLB11111111'),/diferentes/);
+ assert.equal((await resolveTarget('https://meli.la/test',async()=>new Response(null,{status:302,headers:{location:catalogUrl}}))).catalog,catalog);
+ const dir=temp();let denyOffer=false,wrong=false;
+ const reply=(data,status=200)=>new Response(JSON.stringify(data),{status});
+ try{
+ const fake=async(url,opts)=>{
+  assert.equal(opts.method,'GET');assert.equal(opts.headers.Authorization,'Bearer test-only');
+  if(url.endsWith('/products/'+catalog))return reply({id:catalog,name:'Gabinete teste',status:'active',permalink:catalogUrl,pictures:[{url:'http://http2.mlstatic.com/foto.jpg'}],attributes:[{name:'Material',value_name:'MDF'}],short_description:{type:'text',content:'Descrição do catálogo'},buy_box_winner:{item_id:offer,currency_id:'BRL',price:345}});
+  if(url.endsWith('/user-products/'+up))return reply({id:up,name:'Gabinete teste UP',attributes:[{name:'Marca',values:[{name:'Teste'}]}]});
+  if(url.endsWith('/items/'+offer))return denyOffer?reply({},403):reply({id:offer,title:'Gabinete oferta',catalog_product_id:wrong?'MLB11111111':catalog,user_product_id:up,status:'active',currency_id:'BRL',price:319,permalink:offerUrl});
+  if(url.endsWith('/description'))return reply({plain_text:'Descrição do anúncio'});
+  if(url.includes('/reviews/'))return reply({rating_average:4.5,paging:{total:20}});
+  throw Error('Rota não prevista: '+url);
+ };
+ const m=marketplace(dir,{ML_ACCESS_TOKEN:'test-only'},fake);
+ const snap=await m.preview('https://meli.la/test',catalogUrl);assert.equal(snap.idType,'catalog_product_page');assert.equal(snap.price,345);assert.equal(snap.priceSource,'catalog_winner');assert.equal(snap.externalId,catalog);assert.equal(snap.images[0],'https://http2.mlstatic.com/foto.jpg');assert.equal(snap.description,'Descrição do catálogo');
+ const exact=await m.preview('https://meli.la/test',catalogUrl+'?wid='+offer);assert.equal(exact.idType,'item');assert.equal(exact.price,319);assert.equal(exact.externalId,offer);
+ wrong=true;await assert.rejects(()=>m.preview('https://meli.la/test',catalogUrl+'?wid='+offer),/pertencente/);wrong=false;
+ denyOffer=true;const partial=await m.preview('https://meli.la/test',catalogUrl+'?wid='+offer);assert.equal(partial.price,null);assert.equal(partial.externalId,catalog);
+ const user=await m.preview('https://meli.la/test',upUrl);assert.equal(user.price,null);assert.equal(user.active,null);assert.equal(user.attributes.Marca,'Teste');assert.equal(user.externalId,up);
+ const db=openCatalog(':memory:');try{
+  const opts={url:'https://meli.la/test',category:'gabinetes',confirmed:true,contentRights:true,publish:true};
+  const p=db.importMarket(snap,opts);assert.equal(p.idType,'catalog_product_page');
+  assert.equal(db.publicItems()[0].priceSource,'catalog_winner');
+  const {publicRoute}=await import('./public.mjs');assert.match(publicRoute(new URL('https://conectaacabamentos.com.br/'),db.publicItems()).body,/Oferta em destaque no catálogo/);
+  assert.equal(db.importMarket(snap,opts).id,p.id);
+  assert.throws(()=>db.importMarket(user,opts),/Disponibilidade/);
+  const draft=db.importMarket(user,{...opts,publish:false});assert.equal(draft.idType,'user_product_page');assert.equal(draft.publication,undefined);
+ }finally{db.db.close()}
+ }finally{fs.rmSync(dir,{recursive:true,force:true})}
 });

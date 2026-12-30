@@ -117,12 +117,13 @@ export function openCatalog(filename){
  })}
  function importMarket(snapshot,input){return transaction(()=>{
   if(input.confirmed!==true)throw Error('Confirme que o anúncio corresponde ao seu link de afiliado.');
-  if(!snapshot?.active)throw Error('O anúncio não está ativo.');
-  const link=publicAffiliateUrl(input.url),category=choice(input.category,CATEGORIES,snapshot.category),matches=list().filter(p=>p.externalId===snapshot.externalId&&p.idType==='item'&&p.status!=='arquivado');
+  const idType=snapshot?.idType||'item';if(!['item','catalog_product_page','user_product_page'].includes(idType)||!validIdentity(snapshot?.externalId,idType))throw Error('Identidade do produto inválida.');
+  if(snapshot.active!==true&&!(idType==='user_product_page'&&snapshot.active===null&&input.publish!==true))throw Error('Disponibilidade não confirmada. Salve como rascunho e confira a oferta.');
+  const link=publicAffiliateUrl(input.url),category=choice(input.category,CATEGORIES,snapshot.category),matches=list().filter(p=>p.externalId===snapshot.externalId&&p.idType===idType&&p.status!=='arquivado');
   if(matches.length>1)throw Error('Há mais de um cadastro para este anúncio. Resolva a duplicidade primeiro.');
   const previous=matches[0],id=previous?.id||randomUUID();
   const contentRights=input.contentRights===true;
-  const p=previous?decode(row(id)):cleanProduct({name:snapshot.name,category,externalId:snapshot.externalId,idType:'item',status:'pesquisa'});
+  const p=previous?decode(row(id)):cleanProduct({name:snapshot.name,category,externalId:snapshot.externalId,idType,status:'pesquisa'});
   p.name=str(input.name||snapshot.name,200);if(!p.name)throw Error('Informe o nome.');
   p.category=category;p.marketSnapshot={...snapshot,images:snapshot.images.map(imageUrl).filter(Boolean),contentRights,summary:str(input.summary,1500)};
   if(contentRights)p.imageRights='autorizado';else p.imageRights='pendente';
@@ -130,7 +131,7 @@ export function openCatalog(filename){
    const a=previous?.affiliateHistory?.[0],same=a?.url===link;
    if(same&&(a.eligibility==='inelegivel'||a.effectiveFrom&&a.effectiveFrom>today()||a.effectiveUntil&&a.effectiveUntil<today()))throw Error('O link está fora das condições registradas.');
    p.publication={name:p.name,category:p.category,url:link,width:previous?.publication?.width??null,approvedDate:today()};
-  }else if(p.publication&&(p.name!==p.publication.name||p.category!==p.publication.category||p.publication.url!==link))delete p.publication;
+  }else if(p.publication&&(snapshot.active!==true||p.name!==p.publication.name||p.category!==p.publication.category||p.publication.url!==link))delete p.publication;
   if(!previous)db.prepare('INSERT INTO products(id,created_at,updated_at,doc) VALUES(?,?,?,?)').run(id,now(),now(),JSON.stringify(p));else db.prepare('UPDATE products SET doc=?,updated_at=?,revision=revision+1 WHERE id=?').run(JSON.stringify(p),now(),id);
   const a=previous?.affiliateHistory?.[0];
   if(!a||a.url!==link||a.eligibility!=='confirmada')insertHistory('affiliate_terms',id,cleanAffiliate({url:link,observedAt:today(),eligibility:input.publish===true?'confirmada':'pendente',destination:'pendente',notes:'Link fornecido e associado ao anúncio pelo titular.'}));
@@ -202,7 +203,7 @@ export function openCatalog(filename){
  function publicItems(){return list().filter(p=>isPublicProduct(p)&&BATHROOM_CATEGORIES.includes(p.category)).map(p=>{
   const c=p.manualContent,m=!c||c.marketLinked&&c.link===p.publication.url?p.marketSnapshot:null,fresh=x=>x&&Date.now()-Date.parse(x.observedAt)<=86400000&&Date.now()>=Date.parse(x.observedAt),reviewFresh=m&&Date.now()-Date.parse(m.observedAt)<=7*86400000&&Date.now()>=Date.parse(m.observedAt);
   const images=c?c.contentRights?c.images.map(x=>/^[a-f0-9]{64}$/.test(x)?'/media/'+p.id+'/'+x+'.jpg':x):[]:m?.contentRights&&p.imageRights==='autorizado'?m.images:[];
-  return {id:p.id,name:p.publication.name,category:p.publication.category,url:p.publication.url,width:p.publication.width,images,description:c?(c.contentRights?c.description:''):m?.contentRights?m.description:'',descriptionSource:c?'manual':'market',attributes:c?c.attributes:m?.attributes||{},summary:c?(c.contentRights?c.summary:''):m?.summary||'',price:c?.price!=null?(c.link===p.publication.url&&fresh(c)?c.price:null):fresh(m)?m.price:null,rating:reviewFresh?m.rating:null,reviewCount:reviewFresh?m.reviewCount:null,observedAt:c?.price!=null?c.observedAt:m?.observedAt||null};
+  return {id:p.id,name:p.publication.name,category:p.publication.category,url:p.publication.url,width:p.publication.width,images,description:c?(c.contentRights?c.description:''):m?.contentRights?m.description:'',descriptionSource:c?'manual':'market',attributes:c?c.attributes:m?.attributes||{},summary:c?(c.contentRights?c.summary:''):m?.summary||'',price:c?.price!=null?(c.link===p.publication.url&&fresh(c)?c.price:null):fresh(m)?m.price:null,rating:reviewFresh?m.rating:null,reviewCount:reviewFresh?m.reviewCount:null,observedAt:c?.price!=null?c.observedAt:m?.observedAt||null,...(c?.price==null&&m?.priceSource==='catalog_winner'?{priceSource:'catalog_winner'}:{})};
  }).sort((a,b)=>a.category.localeCompare(b.category)||a.name.localeCompare(b.name,'pt-BR'));}
  function importPilot(input){if(!input||!Array.isArray(input.observacoes)||input.observacoes.length>1000||!input.observacoes.length)throw Error('Selecione um JSON de pesquisa Conecta com observacoes.');return transaction(()=>{
   let added=0,skipped=0,extra=0;

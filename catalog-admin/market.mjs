@@ -8,28 +8,69 @@ const allowed=new Set(['meli.la','mercadolivre.com.br','www.mercadolivre.com.br'
 const text=(v,max=500)=>typeof v==='string'?v.trim().slice(0,max):'';
 const finite=(n,min,max)=>typeof n==='number'&&Number.isFinite(n)&&n>=min&&n<=max?n:null;
 export function marketUrl(s){let u;try{u=new URL(s)}catch{throw bad('Cole um link válido do Mercado Livre.')}if(u.protocol!=='https:'||!allowed.has(u.hostname)||u.username||u.password||u.port)throw bad('Use apenas links HTTPS oficiais do Mercado Livre.');return u}
-export function itemId(u){u=marketUrl(u);const id=/^\/(MLB)-?(\d{6,14})(?:-|\/|$)/i.exec(u.pathname);if(id&&u.hostname!=='meli.la')return 'MLB'+id[2];const q=u.searchParams.get('item_id')||u.searchParams.get('wid');return q&&/^MLB\d{6,14}$/i.test(q)&&u.hostname!=='meli.la'?q.toUpperCase():null}
-export async function resolveItem(link,fetcher=fetch){
+const validMLB=v=>typeof v==='string'&&/^MLB\d{6,14}$/i.test(v)?v.toUpperCase():null;
+export function marketTarget(link){
+ const u=marketUrl(link);if(u.hostname==='meli.la')return {item:null,catalog:null,userProduct:null};
+ const direct=/^\/(MLB)-?(\d{6,14})(?:-|\/|$)/i.exec(u.pathname),catalog=validMLB(/\/p\/(MLB\d{6,14})(?:\/|$)/i.exec(u.pathname)?.[1]);
+ const userProduct=/\/up\/(MLBU\d{1,14})(?:\/|$)/i.exec(u.pathname)?.[1]?.toUpperCase()||null;
+ const candidates=new Set();if(direct)candidates.add('MLB'+direct[2]);
+ // Marketplace links can put the selected offer in the query, fragment or PDP filters.
+ const fragment=new URLSearchParams(u.hash.slice(1).replace(/^\?/,''));for(const params of [u.searchParams,fragment]){
+  for(const key of ['item_id','wid'])for(const value of params.getAll(key)){const id=validMLB(value);if(id)candidates.add(id)}
+  for(const filter of params.getAll('pdp_filters')){for(const part of filter.split('|')){const id=validMLB(/^item_id:(MLB\d{6,14})$/i.exec(part.trim())?.[1]);if(id)candidates.add(id)}}
+ }
+ if(candidates.size>1)throw bad('O endereço contém anúncios diferentes. Copie novamente o link do produto.');
+ return {item:[...candidates][0]||null,catalog,userProduct};
+}
+export function itemId(u){return marketTarget(u).item}
+export async function resolveTarget(link,fetcher=fetch){
  let u=marketUrl(link);for(let i=0;i<5;i++){
-  const id=itemId(u.href);if(id)return id;
-  if(u.hostname!=='meli.la')break; // Social/catalog pages are not a reliable item identity; no HTML scraping.
-  let res;try{res=await fetcher(u,{method:'GET',redirect:'manual',signal:AbortSignal.timeout(8000)});}catch{throw bad('Não foi possível resolver o link curto. Cole também o link direto do anúncio.')}
+  const target=marketTarget(u.href);if(target.item||target.catalog||target.userProduct)return target;
+  if(u.hostname!=='meli.la')break; // Social pages do not identify a specific product; no scraping.
+  let res;try{res=await fetcher(u,{method:'GET',redirect:'manual',signal:AbortSignal.timeout(8000)});}catch{throw bad('Não foi possível resolver o link curto. Cole também o endereço do produto.')}
   await res.body?.cancel();const loc=res.headers.get('location');if(![301,302,303,307,308].includes(res.status)||!loc)break;
   u=marketUrl(new URL(loc,u).href);
  }
- return null;
+ return {item:null,catalog:null,userProduct:null};
 }
-export function imageUrl(v){try{const u=new URL(v);return u.protocol==='https:'&&(u.hostname==='mlstatic.com'||u.hostname.endsWith('.mlstatic.com'))&&!u.username&&!u.password&&!u.port&&u.href.length<2048?u.href:''}catch{return ''}}
+export async function resolveItem(link,fetcher=fetch){return (await resolveTarget(link,fetcher)).item}
+export function imageUrl(v){try{const u=new URL(v);if(!['http:','https:'].includes(u.protocol)||!(u.hostname==='mlstatic.com'||u.hostname.endsWith('.mlstatic.com'))||u.username||u.password||u.port||u.href.length>=2048)return '';u.protocol='https:';return u.href}catch{return ''}}
 export function snapshot(item,description,reviews,now=new Date()){
  if(!/^MLB\d{6,14}$/.test(item?.id)||!item.title)throw bad('O Mercado Livre não retornou um anúncio válido.');
- const attributes=Object.fromEntries((item.attributes||[]).filter(a=>a&&text(a.name,100)&&text(a.value_name,250)).slice(0,40).map(a=>[text(a.name,100),text(a.value_name,250)]));
- const images=[...new Set((item.pictures||[]).map(p=>imageUrl(p.secure_url||p.url)).filter(Boolean))].slice(0,12);
+ const attributes=Object.fromEntries((Array.isArray(item.attributes)?item.attributes:[]).filter(a=>a&&text(a.name,100)&&text(a.value_name,250)).slice(0,40).map(a=>[text(a.name,100),text(a.value_name,250)]));
+ const images=[...new Set((Array.isArray(item.pictures)?item.pictures:[]).map(p=>imageUrl(p?.secure_url||p?.url)).filter(Boolean))].slice(0,12);
  const rating=finite(reviews?.rating_average,0,5),count=finite(reviews?.paging?.total,1,1e8);
  const price=item.currency_id==='BRL'&&item.status==='active'?finite(item.price,0.01,1e8):null;
  let category='outros';for(const [re,k] of [[/gabinete|armário.*banheiro/i,'gabinetes'],[/torneira|misturador/i,'torneiras'],[/cuba/i,'cubas'],[/espelho/i,'espelhos'],[/painel|ripado/i,'paineis'],[/rodap[ée]/i,'rodapes']])if(re.test(item.title)){category=k;break}
- const sourceUrl=marketUrl(item.permalink||'https://produto.mercadolivre.com.br/MLB-'+item.id.slice(3)).href;
- if(itemId(sourceUrl)!==item.id)throw bad('O endereço retornado não corresponde ao anúncio.');
- return {externalId:item.id,name:text(item.title,200),category,sourceUrl,description:text(description?.plain_text,12000),attributes,images,price,rating:count&&rating!==null?rating:null,reviewCount:count&&rating!==null?Math.floor(count):null,active:item.status==='active',observedAt:now.toISOString()};
+ let sourceUrl=marketUrl(item.permalink||'https://produto.mercadolivre.com.br/MLB-'+item.id.slice(3)).href;
+ const target=marketTarget(sourceUrl);
+ if(target.item!==item.id){
+  if(!target.item&&((target.catalog&&target.catalog===item.catalog_product_id)||(target.userProduct&&target.userProduct===item.user_product_id)))sourceUrl='https://produto.mercadolivre.com.br/MLB-'+item.id.slice(3);
+  else throw bad('O endereço retornado não corresponde ao anúncio.');
+ }
+ return {externalId:item.id,idType:'item',name:text(item.title,200),category,sourceUrl,description:text(description?.plain_text,12000),attributes,images,price,rating:count&&rating!==null?rating:null,reviewCount:count&&rating!==null?Math.floor(count):null,active:item.status==='active',observedAt:now.toISOString()};
+}
+// Catalog products have their own identity; never store their ID as an offer ID.
+export function catalogSnapshot(product,reviews,{allowWinnerPrice=true,now=new Date()}={}){
+ const id=validMLB(product?.id),name=text(product?.name,200);if(!id||!name)throw bad('O Mercado Livre não retornou um produto de catálogo válido.');
+ let category='outros';for(const [re,k] of [[/gabinete|armário.*banheiro/i,'gabinetes'],[/torneira|misturador/i,'torneiras'],[/cuba/i,'cubas'],[/espelho/i,'espelhos'],[/painel|ripado/i,'paineis'],[/rodap[ée]/i,'rodapes']])if(re.test(name)){category=k;break}
+ const attributes=Object.fromEntries((Array.isArray(product.attributes)?product.attributes:[]).filter(a=>a&&text(a.name,100)&&text(a.value_name,250)).slice(0,40).map(a=>[text(a.name,100),text(a.value_name,250)]));
+ const images=[...new Set((Array.isArray(product.pictures)?product.pictures:[]).map(p=>imageUrl(p?.secure_url||p?.url)).filter(Boolean))].slice(0,12);
+ const winner=product.buy_box_winner,active=product.status==='active';
+ const price=active&&allowWinnerPrice&&validMLB(winner?.item_id)&&winner.currency_id==='BRL'?finite(winner.price,0.01,1e8):null;
+ const rating=finite(reviews?.rating_average,0,5),count=finite(reviews?.paging?.total,1,1e8);
+ const desc=product.short_description,description=desc&&!/html/i.test(desc.type||'')?text(desc.content,12000):'';
+ let sourceUrl='https://www.mercadolivre.com.br/p/'+id;
+ try{if(marketTarget(product.permalink).catalog===id)sourceUrl=marketUrl(product.permalink).href}catch{}
+ return {externalId:id,idType:'catalog_product_page',name,category,sourceUrl,description,attributes,images,price,priceSource:price===null?null:'catalog_winner',rating:count&&rating!==null?rating:null,reviewCount:count&&rating!==null?Math.floor(count):null,active,observedAt:now.toISOString()};
+}
+function userProductSnapshot(up,now=new Date()){
+ const id=up?.id,name=text(up?.name,200);if(typeof id!=='string'||!/^MLBU\d{1,14}$/.test(id)||!name)throw bad('A API não retornou um produto do vendedor válido.');
+ let category='outros';for(const [re,k] of [[/gabinete|armário.*banheiro/i,'gabinetes'],[/torneira|misturador/i,'torneiras'],[/cuba/i,'cubas'],[/espelho/i,'espelhos'],[/painel|ripado/i,'paineis'],[/rodap[ée]/i,'rodapes']])if(re.test(name)){category=k;break}
+ const attributes=Object.fromEntries((Array.isArray(up.attributes)?up.attributes:[]).filter(a=>a&&text(a.name,100)).slice(0,40).map(a=>[text(a.name,100),text(a.value_name||(Array.isArray(a.values)?a.values.map(v=>text(v?.name,100)).filter(Boolean).join(', '):''),250)]).filter(([,v])=>v));
+ const images=[...new Set((Array.isArray(up.pictures)?up.pictures:[]).map(p=>imageUrl(p?.secure_url||p?.url)).filter(Boolean))].slice(0,12);
+ // No offer was identified: use product data only; leave price/availability unconfirmed.
+ return {externalId:id,idType:'user_product_page',name,category,sourceUrl:'https://www.mercadolivre.com.br/up/'+id,description:'',attributes,images,price:null,rating:null,reviewCount:null,active:null,observedAt:now.toISOString()};
 }
 export function marketplace(dir,env=process.env,fetcher=fetch){
  const file=path.join(dir,'market-token.json'),lock=file+'.lock',callbackPath='/admin/api/market/oauth/callback';
@@ -92,7 +133,7 @@ export function marketplace(dir,env=process.env,fetcher=fetch){
  }
  async function get(route,optional=false){
   // Fail closed even if the granted OAuth token includes broader capabilities.
-  if(!/^\/items\/MLB\d{6,14}(?:\/description)?$/.test(route)&&!/^\/reviews\/item\/MLB\d{6,14}\?limit=1$/.test(route))throw bad('Consulta fora do catálogo permitido.',403);
+  if(!/^\/items\/MLB\d{6,14}(?:\/description)?$/.test(route)&&!/^\/products\/MLB\d{6,14}$/.test(route)&&!/^\/user-products\/MLBU\d{1,14}$/.test(route)&&!/^\/reviews\/item\/MLB\d{6,14}\?limit=1$/.test(route))throw bad('Consulta fora do catálogo permitido.',403);
   let t=await token(),res;const request=()=>fetcher(API+route,{method:'GET',redirect:'error',signal:AbortSignal.timeout(12000),headers:{Authorization:'Bearer '+t,Accept:'application/json'}});
   try{res=await request();if(res.status===401){await res.body?.cancel();t=await token(t);res=await request()}}catch(e){if(optional)return null;if(e.status)throw e;throw bad('API do Mercado Livre indisponível. Tente novamente.',503)}
   if(!res.ok){await res.body?.cancel();if(optional)return null;throw bad('A API não liberou os dados deste anúncio (HTTP '+res.status+'). Confirme as permissões e o link.',422)}
@@ -100,11 +141,25 @@ export function marketplace(dir,env=process.env,fetcher=fetch){
  }
  async function preview(link,direct=''){
   if(!credentials())throw bad('Conexão à API ainda não configurada. Configure a autorização própria do Conecta.',503);
-  const id=direct?itemId(direct):await resolveItem(link,fetcher);
-  if(!id)throw bad('O link abre uma página de catálogo ou perfil. Cole também o link direto do anúncio (MLB-…).',422);
-  const item=await get('/items/'+id);if(item.id!==id)throw bad('A identidade do anúncio não foi confirmada.',422);
-  const [desc,reviews]=await Promise.all([get('/items/'+id+'/description',true),get('/reviews/item/'+id+'?limit=1',true)]);
-  return snapshot(item,desc,reviews);
+  const target=direct?marketTarget(direct):await resolveTarget(link,fetcher);
+  if(!target.item&&!target.catalog&&!target.userProduct)throw bad('Este endereço não identifica um produto. Abra a página intermediária, clique em Ir para produto e copie o endereço completo do navegador (anúncio ou catálogo).',422);
+  if(target.item){
+   const item=await get('/items/'+target.item,!!(target.catalog||target.userProduct));
+   if(item){
+    if(item.id!==target.item)throw bad('A identidade do anúncio não foi confirmada.',422);
+    if(target.userProduct&&item.user_product_id!==target.userProduct)throw bad('O anúncio não foi confirmado como pertencente ao produto do vendedor. Confira o endereço.',422);
+    if(target.catalog&&item.catalog_product_id!==target.catalog)throw bad('O anúncio selecionado não foi confirmado como pertencente ao produto do catálogo. Confira o endereço.',422);
+    const [desc,reviews]=await Promise.all([get('/items/'+target.item+'/description',true),get('/reviews/item/'+target.item+'?limit=1',true)]);
+    return snapshot(item,desc,reviews);
+   }
+   // If the chosen offer cannot be read, the catalog may still supply product details.
+   // Never show the price of a different offer in this fallback.
+  }
+  if(target.userProduct){const up=await get('/user-products/'+target.userProduct);if(up?.id!==target.userProduct)throw bad('A identidade do produto do vendedor não foi confirmada.',422);return userProductSnapshot(up)}
+  const product=await get('/products/'+target.catalog);
+  if(product?.id!==target.catalog)throw bad('A identidade do produto de catálogo não foi confirmada.',422);
+  const reviews=await get('/reviews/item/'+target.catalog+'?limit=1',true);
+  return catalogSnapshot(product,reviews,{allowWinnerPrice:!target.item});
  }
  return {preview,credentials,status,oauthStart,oauthFinish};
 }
