@@ -146,3 +146,7 @@ O fluxo solicita read e offline_access. Aceita o escopo write quando também é 
 ## v0.8.2 — Importação por página de catálogo
 Aceita endereços /p/MLB… e links que identificam uma oferta via wid, item_id ou pdp_filters, sem confundir ID de catálogo com anúncio. A API /products/{id} fornece dados do produto, e a oferta em destaque, quando retornada em reais e sem oferta específica no link, pode fornecer um preço observado identificado como tal. Se houver uma oferta selecionada que a API não permite consultar, a importação de catálogo não atribui o preço de outra oferta. Perfis intermediários sem ID continuam exigindo a URL completa do produto. Nenhuma raspagem; todas as consultas de produtos continuam restritas a GET da API oficial.
 Também reconhece /up/MLBU… (User Product) e valida a vinculação da oferta quando identificada. Sem oferta específica, pode preencher rascunho a partir do recurso oficial /user-products/{id}, sem preço ou disponibilidade presumidos.
+
+## v0.8.3 — Galeria de imagens do produto
+
+As miniaturas, incluindo a primeira foto, selecionam a imagem principal na própria página. A seleção é indicada visualmente e por `aria-pressed`; os botões funcionam por toque, clique e teclado. Não há alterações no catálogo persistente nem nos links de compra.

@@ -115,7 +115,7 @@ test('LiteSpeed require() em produção migra base existente após backup síncr
  try{
   await Promise.race([once(proc.stdout,'data'),once(proc,'exit').then(()=>{throw Error(log)}),new Promise((_,reject)=>setTimeout(()=>reject(Error('timeout')),5000))]);
   const base='http://127.0.0.1:'+port,headers={Authorization:'Basic '+Buffer.from('admin:'+pw).toString('base64')};
-  assert.deepEqual(await (await fetch(base+'/health')).json(),{status:'ok',version:'0.8.2'});
+  assert.deepEqual(await (await fetch(base+'/health')).json(),{status:'ok',version:'0.8.3'});
   const data=await (await fetch(base+'/admin/api/products',{headers})).json();
   assert.equal(data.products.length,1);assert.equal(data.products[0].observations.length,2);assert.equal(data.products[0].affiliateHistory.length,1);
   const backups=fs.readdirSync(path.join(d,'backups'));assert.equal(backups.length,1);
@@ -338,4 +338,26 @@ test('Mercado Livre: catálogo PDP, User Product, parâmetros de anúncio e pre�
   const draft=db.importMarket(user,{...opts,publish:false});assert.equal(draft.idType,'user_product_page');assert.equal(draft.publication,undefined);
  }finally{db.db.close()}
  }finally{fs.rmSync(dir,{recursive:true,force:true})}
+});
+
+test('galeria pública: seleciona todas as fotos sem links externos',async()=>{
+ const {publicRoute}=await import('./public.mjs');
+ const {runInNewContext}=await import('node:vm');
+ const p={id:'12345678-1234-1234-1234-123456789abc',name:'Gabinete & cuba',category:'gabinetes',url:'https://meli.la/teste',images:['https://example.test/a.jpg','https://example.test/b.jpg','https://example.test/c.jpg']};
+ const u=new URL('https://conecta.test/produto/'+p.id+'/');
+ const html=publicRoute(u,[p]).body;
+ const gallery=html.match(/<div class="gallery">([\s\S]*?)<\/div>/)[1];
+ assert.equal((gallery.match(/<button /g)||[]).length,3);
+ assert.equal((gallery.match(/aria-pressed="true"/g)||[]).length,1);
+ assert.match(gallery,/aria-pressed="true"[^>]*><img src="https:\/\/example.test\/a.jpg"/);
+ assert.doesNotMatch(gallery,/<a |target=|href=/);
+ assert.match(html,/src="\/assets\/gallery\.js\?v=0\.8\.3"/);
+ assert.doesNotMatch(publicRoute(u,[{...p,images:p.images.slice(0,1)}]).body,/class="gallery"|src="\/assets\/gallery\.js/);
+ const script=publicRoute(new URL('https://conecta.test/assets/gallery.js'),[]);
+ assert.match(script.type,/javascript/);
+ const main={src:p.images[0],alt:p.name}; 
+ const buttons=p.images.map((src,i)=>({pressed:String(i===0),dataset:{galleryAlt:'Foto '+(i+1)+' de '+p.name},querySelector:()=>({src}),addEventListener(type,fn){assert.equal(type,'click');this.click=fn},getAttribute(){return this.pressed},setAttribute(key,value){assert.equal(key,'aria-pressed');this.pressed=value}}));
+ runInNewContext(script.body.toString(),{document:{querySelectorAll:()=>[{querySelector:()=>main,querySelectorAll:()=>buttons}]}});
+ buttons[2].click();assert.equal(main.src,p.images[2]);assert.equal(main.alt,'Foto 3 de '+p.name);assert.deepEqual(buttons.map(b=>b.pressed),['false','false','true']);
+ buttons[0].click();assert.equal(main.src,p.images[0]);assert.deepEqual(buttons.map(b=>b.pressed),['true','false','false']);
 });
