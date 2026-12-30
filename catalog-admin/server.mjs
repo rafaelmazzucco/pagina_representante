@@ -22,7 +22,7 @@ function auth(req,res){const key=req.socket.remoteAddress||'unknown';const t=Dat
 async function body(req){if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||''))throw Object.assign(Error('Formato JSON necessário.'),{status:415});let chunks=[],n=0;for await(const chunk of req){n+=chunk.length;if(n>2_000_000)throw Object.assign(Error('Arquivo muito grande.'),{status:413});chunks.push(chunk)}return JSON.parse(Buffer.concat(chunks).toString('utf8'))}
 const files={'/admin/':['index.html','text/html; charset=utf-8'],'/admin/app.js':['app.js','text/javascript; charset=utf-8'],'/admin/style.css':['style.css','text/css; charset=utf-8'],'/admin/research.js':['research.js','text/javascript; charset=utf-8'],'/admin/indice.js':['indice.js','text/javascript; charset=utf-8'],'/admin/publish.js':['publish.js','text/javascript; charset=utf-8'],'/admin/market.js':['market.js','text/javascript; charset=utf-8'],'/admin/manual.js':['manual.js','text/javascript; charset=utf-8']};
 const server=http.createServer(async(req,res)=>{try{
- const u=new URL(req.url,'http://localhost'),p=u.pathname;if(p==='/health'&&['GET','HEAD'].includes(req.method))return json(res,200,{status:'ok',version:'0.8.0'});
+ const u=new URL(req.url,'http://localhost'),p=u.pathname;if(p==='/health'&&['GET','HEAD'].includes(req.method))return json(res,200,{status:'ok',version:'0.8.1'});
  // DevCenter requires a notification callback even without subscribed topics.
  // This route only acknowledges delivery; it neither trusts nor processes event data.
  if(p==='/api/mercadolivre/notificacoes'){

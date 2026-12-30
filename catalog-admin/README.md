@@ -110,7 +110,7 @@ Referências oficiais verificadas na etapa anterior:
 
 ## v0.7.1 — autorização OAuth do Conecta
 
-1. Crie aplicação própria no DevCenter do Mercado Livre, não Mercado Pago. Use somente leitura, acesso offline e permissão funcional Publicação e sincronização (consulta de anúncios). Não habilite escrita.
+1. Crie aplicação própria no DevCenter do Mercado Livre, não Mercado Pago. Use somente leitura, acesso offline e permissão funcional Publicação e sincronização (consulta de anúncios). Não habilite escrita opcional. Se a permissão funcional obrigatória de Usuários exigir leitura e escrita, preserve as demais permissões no mínimo necessário.
 2. Configure a Redirect URI exatamente como `https://conectaacabamentos.com.br/admin/api/market/oauth/callback`, com PKCE habilitado (S256). Não inclua barra final. O domínio corresponde a `ADMIN_ORIGIN` já utilizado pelo painel.
 3. Na Hostinger, mantenha as variáveis existentes e adicione `ML_CLIENT_ID` (App ID) e `ML_CLIENT_SECRET` (Client Secret) diretamente nas variáveis de ambiente. Não publique no GitHub, não envie no chat. Não é necessário definir `ML_REFRESH_TOKEN` ou `ML_ACCESS_TOKEN` para a nova autorização.
 4. Implante a versão que retorna 0.7.1 em /health, entre em /admin/ e clique **Conectar Mercado Livre**. Autorize com a conta proprietária do Conecta; jamais com a conta comercial Mazzu. O callback valida state de uso único, troca o code com PKCE e redireciona ao admin, sem exibir tokens. Em caso de erro, reinicie a conexão.
@@ -139,3 +139,6 @@ Informe `https://conectaacabamentos.com.br/api/mercadolivre/notificacoes` como U
 - Até seis imagens JPG/PNG/WebP na entrada; o navegador converte para JPEG de até 240 KB e 1.400 px. Originais permanecem com o operador. A API valida imagens, grava os bytes no SQLite privado, e serve somente fotos autorizadas de produtos publicados; rascunhos exigem autenticação. O titular precisa ter direitos de publicação dos textos e fotos.
 - Migração aditiva: schema SQLite 5 e export JSON 4 (inclui imagens codificadas em base64). O backup automático anterior à migração fica em CATALOG_STORAGE/backups. As mesmas variáveis da Hostinger são usadas.
 - Preço manual somente quando conferido pelo titular; deixa de aparecer após 24h. Nenhuma avaliação inventada. Painéis, rodapés e outros ficam preservados no acervo interno, mas fora da navegação e publicação pública, que nesta fase contempla quatro categorias de banheiro.
+
+## v0.8.1 — OAuth compatível com a permissão obrigatória de Usuários
+O fluxo solicita read e offline_access. Aceita o escopo write quando também é concedido read e há refresh_token, pois o DevCenter pode exigir a permissão funcional de Usuários em leitura e escrita. O token pode ter permissões maiores que as efetivamente utilizadas: o adaptador restringe chamadas autenticadas a GET das rotas específicas de anúncios, descrição e avaliações. O único POST externo autenticado é a troca/renovação de tokens OAuth. Não há operação de alteração de anúncios, pedidos, preços, usuários ou estoque. Mantenha Publicação e sincronização em leitura e as permissões não utilizadas sem acesso.

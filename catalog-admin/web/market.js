@@ -22,5 +22,5 @@ async function loadMarketStatus(){
 }
 connectButton.onclick=async()=>{connectButton.disabled=true;try{const {authorizationUrl}=await call('market/oauth/start',{});const url=new URL(authorizationUrl);if(url.origin!=='https://auth.mercadolivre.com.br')throw Error('Endereço de autorização inválido.');location.assign(url.href)}catch(e){notify(e.message,true);connectButton.disabled=false}};
 const authResult=new URLSearchParams(location.search).get('market');
-if(authResult){const messages={connected:'Mercado Livre conectado. Você já pode consultar produtos.',denied:'Autorização cancelada.',permissions:'Selecione somente leitura e acesso offline na aplicação.',error:'Não foi possível concluir a autorização. Inicie novamente.'};notify(messages[authResult]||'Verifique a conexão.',authResult!=='connected');history.replaceState(null,'','/admin/')}
+if(authResult){const messages={connected:'Mercado Livre conectado. Você já pode consultar produtos.',denied:'Autorização cancelada.',permissions:'A autorização não inclui leitura. Confira as permissões da aplicação.',error:'Não foi possível concluir a autorização. Inicie novamente.'};notify(messages[authResult]||'Verifique a conexão.',authResult!=='connected');history.replaceState(null,'','/admin/')}
 loadMarketStatus();

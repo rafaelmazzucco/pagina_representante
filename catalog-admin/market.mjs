@@ -59,7 +59,10 @@ export function marketplace(dir,env=process.env,fetcher=fetch){
   let res;try{res=await fetcher(API+'/oauth/token',{method:'POST',redirect:'error',signal:AbortSignal.timeout(12000),headers:{'Content-Type':'application/x-www-form-urlencoded',Accept:'application/json'},body:new URLSearchParams({client_id:env.ML_CLIENT_ID,client_secret:env.ML_CLIENT_SECRET,...params})})}catch{throw bad('API de autorização indisponível. Tente novamente.',503)}
   if(!res.ok){await res.body?.cancel();throw bad('Não foi possível concluir a autorização. Confira a aplicação e as permissões.',503)}
   const v=await res.json();if(typeof v.access_token!=='string'||!v.access_token||typeof v.refresh_token!=='string'||!v.refresh_token||!Number.isFinite(v.expires_in)||v.expires_in<=0)throw bad('Resposta de autorização incompleta. Habilite acesso offline.',503);
-  if(typeof v.scope==='string'&&v.scope.split(/\s+/).includes('write'))throw bad('A aplicação deve ter somente leitura. Ajuste as permissões.',403);
+  // DevCenter can require the Users permission to include write. A coarse OAuth
+  // scope is not the application's operating policy: request read/offline, and
+  // restrict authenticated resource calls below to catalog GET routes only.
+  if(typeof v.scope==='string'&&!v.scope.trim().split(/\s+/).includes('read'))throw bad('A autorização não inclui leitura. Confira as permissões.',403);
   const next={access_token:v.access_token,refresh_token:v.refresh_token,expiresAt:Date.now()+Math.min(v.expires_in,86400)*1000};
   const tmp=file+'.'+randomBytes(8).toString('hex')+'.tmp';
   try{fs.writeFileSync(tmp,JSON.stringify(next),{mode:0o600,flag:'wx'});fs.renameSync(tmp,file)}finally{try{fs.unlinkSync(tmp)}catch{}}
@@ -88,7 +91,9 @@ export function marketplace(dir,env=process.env,fetcher=fetch){
   return renewing;
  }
  async function get(route,optional=false){
-  let t=await token(),res;const request=()=>fetcher(API+route,{redirect:'error',signal:AbortSignal.timeout(12000),headers:{Authorization:'Bearer '+t,Accept:'application/json'}});
+  // Fail closed even if the granted OAuth token includes broader capabilities.
+  if(!/^\/items\/MLB\d{6,14}(?:\/description)?$/.test(route)&&!/^\/reviews\/item\/MLB\d{6,14}\?limit=1$/.test(route))throw bad('Consulta fora do catálogo permitido.',403);
+  let t=await token(),res;const request=()=>fetcher(API+route,{method:'GET',redirect:'error',signal:AbortSignal.timeout(12000),headers:{Authorization:'Bearer '+t,Accept:'application/json'}});
   try{res=await request();if(res.status===401){await res.body?.cancel();t=await token(t);res=await request()}}catch(e){if(optional)return null;if(e.status)throw e;throw bad('API do Mercado Livre indisponível. Tente novamente.',503)}
   if(!res.ok){await res.body?.cancel();if(optional)return null;throw bad('A API não liberou os dados deste anúncio (HTTP '+res.status+'). Confirme as permissões e o link.',422)}
   return res.json();

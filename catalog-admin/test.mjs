@@ -115,7 +115,7 @@ test('LiteSpeed require() em produção migra base existente após backup síncr
  try{
   await Promise.race([once(proc.stdout,'data'),once(proc,'exit').then(()=>{throw Error(log)}),new Promise((_,reject)=>setTimeout(()=>reject(Error('timeout')),5000))]);
   const base='http://127.0.0.1:'+port,headers={Authorization:'Basic '+Buffer.from('admin:'+pw).toString('base64')};
-  assert.deepEqual(await (await fetch(base+'/health')).json(),{status:'ok',version:'0.8.0'});
+  assert.deepEqual(await (await fetch(base+'/health')).json(),{status:'ok',version:'0.8.1'});
   const data=await (await fetch(base+'/admin/api/products',{headers})).json();
   assert.equal(data.products.length,1);assert.equal(data.products[0].observations.length,2);assert.equal(data.products[0].affiliateHistory.length,1);
   const backups=fs.readdirSync(path.join(d,'backups'));assert.equal(backups.length,1);
@@ -209,11 +209,11 @@ test('OAuth Conecta: PKCE S256, state de uso único, persistência e rotação s
  const response=(v,status=200)=>new Response(JSON.stringify(v),{status});
  const fake=async(url,opts)=>{
   if(url.endsWith('/oauth/token')){
-   const p=opts.body;assert.equal(p.get('client_secret'),settings.ML_CLIENT_SECRET);
-   if(p.get('grant_type')==='authorization_code'){authExchanges++;verifier=p.get('code_verifier');assert.equal(p.get('redirect_uri'),settings.ADMIN_ORIGIN+'/admin/api/market/oauth/callback');assert.equal(p.get('code'),'TG-test');return response({access_token:'expired-test',refresh_token:'refresh-first',expires_in:1,scope:'read offline_access'})}
-   refreshExchanges++;assert.equal(p.get('grant_type'),'refresh_token');assert.equal(p.get('refresh_token'),'refresh-first');return response({access_token:'new-access',refresh_token:'refresh-next',expires_in:21600,scope:'read offline_access'});
+   assert.equal(opts.method,'POST');const p=opts.body;assert.equal(p.get('client_secret'),settings.ML_CLIENT_SECRET);
+   if(p.get('grant_type')==='authorization_code'){authExchanges++;verifier=p.get('code_verifier');assert.equal(p.get('redirect_uri'),settings.ADMIN_ORIGIN+'/admin/api/market/oauth/callback');assert.equal(p.get('code'),'TG-test');return response({access_token:'expired-test',refresh_token:'refresh-first',expires_in:1,scope:'offline_access read write'})}
+   refreshExchanges++;assert.equal(p.get('grant_type'),'refresh_token');assert.equal(p.get('refresh_token'),'refresh-first');return response({access_token:'new-access',refresh_token:'refresh-next',expires_in:21600,scope:'offline_access read write'});
   }
-  assert.equal(opts.headers.Authorization,'Bearer new-access');
+  assert.equal(opts.method,'GET');assert.match(url,/^https:\/\/api\.mercadolibre\.com\/(items\/MLB12345678(?:\/description)?|reviews\/item\/MLB12345678\?limit=1)$/);assert.equal(opts.headers.Authorization,'Bearer new-access');
   if(url.endsWith('/description'))return response({plain_text:'Descrição'});
   if(url.includes('/reviews/'))return response({rating_average:4.1,paging:{total:5}});
   return response({id,title:'Gabinete teste',status:'active',currency_id:'BRL',price:100,permalink:sourceUrl,pictures:[],attributes:[]});
@@ -231,6 +231,10 @@ test('OAuth Conecta: PKCE S256, state de uso único, persistência e rotação s
  const denied=new URL(m.oauthStart());assert.equal(await m.oauthFinish(new URLSearchParams({state:denied.searchParams.get('state'),error:'access_denied'})),false);
  assert.equal(JSON.stringify(m.status()).includes('refresh-next'),false);
  assert.equal(marketplace(dir,{},fake).status().configured,false);
+ const noRead=marketplace(dir,settings,async()=>response({access_token:'bad-access',refresh_token:'bad-refresh',expires_in:21600,scope:'offline_access write'}));
+ const noReadUrl=new URL(noRead.oauthStart());
+ await assert.rejects(()=>noRead.oauthFinish(new URLSearchParams({state:noReadUrl.searchParams.get('state'),code:'TG-test'})),/não inclui leitura/);
+ assert.equal(JSON.parse(fs.readFileSync(tokenFile,'utf8')).refresh_token,'refresh-next');
  }finally{fs.rmSync(dir,{recursive:true,force:true})}
 });
 
